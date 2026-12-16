@@ -25,6 +25,9 @@ func (c *duckdbConn) buildArgs(sql string) []string {
 }
 
 func (c *duckdbConn) exec(ctx context.Context, sql string) ([]map[string]any, error) {
+	if err := rejectShellCommand(sql); err != nil {
+		return nil, err
+	}
 	args := c.buildArgs(sql)
 	cmd := exec.CommandContext(ctx, c.bin, args...)
 
@@ -51,6 +54,9 @@ func (c *duckdbConn) exec(ctx context.Context, sql string) ([]map[string]any, er
 }
 
 func (c *duckdbConn) execWrite(ctx context.Context, sql string) error {
+	if err := rejectShellCommand(sql); err != nil {
+		return err
+	}
 	args := c.buildArgsWrite(sql)
 	cmd := exec.CommandContext(ctx, c.bin, args...)
 
