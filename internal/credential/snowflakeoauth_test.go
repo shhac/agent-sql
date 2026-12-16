@@ -311,7 +311,7 @@ func TestSnowflakeProviderIsTheAccountsOwnEndpoints(t *testing.T) {
 		t.Fatal(err)
 	}
 	const origin = "https://myorg-myaccount.snowflakecomputing.com"
-	if provider.Issuer != origin || provider.AuthorizationEndpoint != origin+"/oauth/authorize" ||
+	if provider.Issuer != origin+"/oauth" || provider.AuthorizationEndpoint != origin+"/oauth/authorize" ||
 		provider.TokenEndpoint != origin+"/oauth/token-request" || provider.DeviceAuthorizationEndpoint != "" {
 		t.Errorf("provider = %+v", provider)
 	}

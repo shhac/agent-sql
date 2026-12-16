@@ -52,15 +52,17 @@ const sessionService = keychainService + ".session"
 var sessionKeychain oauthclient.SecretStore = creds.NewKeychainWithEnvPrefix(sessionService, "AGENT_SQL")
 
 // snowflakeProvider is the OAuth provider an account is. Snowflake publishes
-// no discovery document, so the endpoints are written out; the issuer is the
-// account's origin, which is what ties a stored session to its account.
+// no discovery document, so the endpoints are written out. The issuer is what
+// Snowflake names itself in the login redirect's iss parameter (the account's
+// origin plus /oauth, seen on a live account); the redirect is refused unless
+// it matches, and it is what ties a stored session to its account.
 var snowflakeProvider = func(account string) (oauthclient.Provider, error) {
 	origin, err := snowflake.Origin(account)
 	if err != nil {
 		return oauthclient.Provider{}, err
 	}
 	return oauthclient.Provider{
-		Issuer:                origin,
+		Issuer:                origin + "/oauth",
 		AuthorizationEndpoint: origin + "/oauth/authorize",
 		TokenEndpoint:         origin + "/oauth/token-request",
 	}, nil
