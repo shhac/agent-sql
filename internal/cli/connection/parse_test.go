@@ -1,7 +1,10 @@
 package connection
 
 import (
+	"strings"
 	"testing"
+
+	"github.com/shhac/agent-sql/internal/config"
 )
 
 func TestParseGenericURL(t *testing.T) {
@@ -246,7 +249,10 @@ func TestStripURLCredentials(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got, had, user := stripURLCredentials(tc.in)
+			got, had, user, err := stripURLCredentials(tc.in)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
 			if got != tc.want {
 				t.Errorf("cleaned = %q, want %q", got, tc.want)
 			}
@@ -287,5 +293,67 @@ func TestResolveDriver(t *testing.T) {
 					tt.driverFlag, tt.url, tt.path, got, tt.want)
 			}
 		})
+	}
+}
+
+// The inputs here do not parse as URLs, mostly because of an unescaped
+// character in the password. Treating "does not parse" as "has no
+// credentials" would save each of them, password included, to plaintext config.
+var unparseableWithPassword = []string{
+	"postgres://user:p^ss{w}@host/db",
+	"postgres://user:pa%zzword@host/db",
+	"postgres://user:pa/ss@host/db",
+	"postgres://user:pa ss@host/db",
+}
+
+func TestStripURLCredentialsFailsClosedOnAnUnparseableURL(t *testing.T) {
+	for _, in := range unparseableWithPassword {
+		t.Run(in, func(t *testing.T) {
+			cleaned, _, _, err := stripURLCredentials(in)
+			if err == nil {
+				t.Fatalf("accepted as credential-free; cleaned = %q", cleaned)
+			}
+			if cleaned != "" {
+				t.Errorf("cleaned = %q, want nothing returned alongside the error", cleaned)
+			}
+		})
+	}
+}
+
+func TestAddNeverStoresAnEmbeddedPassword(t *testing.T) {
+	inputs := append([]string{
+		"postgres://user:secretpw@host/app.db",
+		"mysql://user:secretpw@host/data.sqlite",
+	}, unparseableWithPassword...)
+	for _, connStr := range inputs {
+		for _, credName := range []string{"", "pg-cred"} {
+			t.Run(connStr+" cred="+credName, func(t *testing.T) {
+				conn, _, err := buildConnectionFromAddArgs(addInputs{Alias: "db", ConnString: connStr, CredName: credName})
+				stored := conn.URL + conn.Path + conn.Host + conn.Database
+				for _, secret := range []string{"secretpw", "p^ss", "pa%zz", "pa/ss", "pa ss"} {
+					if strings.Contains(stored, secret) {
+						t.Errorf("stored connection carries the password: %+v", conn)
+					}
+				}
+				if credName == "" && err == nil {
+					t.Error("accepted with no credential to hold the password")
+				}
+				if err != nil && strings.Contains(err.Error(), "secretpw") {
+					t.Errorf("error quotes the password: %v", err)
+				}
+			})
+		}
+	}
+}
+
+func TestUpdateURLFailsClosedOnAnUnparseableURL(t *testing.T) {
+	for _, in := range unparseableWithPassword {
+		existing := config.Connection{Driver: "pg", Host: "h", Credential: "pg-cred"}
+		if _, err := applyURLUpdate(&existing, in, "db", "", false); err == nil {
+			t.Errorf("%s: accepted; URL now %q", in, existing.URL)
+		}
+		if existing.URL != "" {
+			t.Errorf("%s: URL was written despite the refusal", in)
+		}
 	}
 }

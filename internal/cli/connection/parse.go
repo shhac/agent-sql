@@ -1,6 +1,7 @@
 package connection
 
 import (
+	stderrors "errors"
 	"fmt"
 	"net/url"
 	"strings"
@@ -49,7 +50,14 @@ func parseOptionFlags(flags []string) (map[string]string, error) {
 // completes -- which for update may come from existing.Credential rather
 // than the --credential flag.
 func rejectEmbeddedCreds(rawURL, alias, effectiveCred, field string) (cleaned, warning string, err error) {
-	cleaned, hadCreds, embeddedUser := stripURLCredentials(rawURL)
+	cleaned, hadCreds, embeddedUser, err := stripURLCredentials(rawURL)
+	if err != nil {
+		return rawURL, "", agenterrors.New(fmt.Sprintf(
+			"%s is not a valid URL, so it cannot be checked for an embedded password and was not saved. "+
+				"Percent-encode any special characters, or pass --host/--port/--database and --credential instead.",
+			field,
+		), agenterrors.FixableByAgent)
+	}
 	if !hadCreds {
 		return cleaned, "", nil
 	}
@@ -66,21 +74,33 @@ func rejectEmbeddedCreds(rawURL, alias, effectiveCred, field string) (cleaned, w
 
 // stripURLCredentials returns the URL with any embedded user:pass@ removed.
 // hadCreds reports whether userinfo was present; user reports the username
-// component (if any) so callers can produce a helpful error message. Inputs
-// that don't parse as URLs (file paths, malformed strings) are returned
-// unchanged with hadCreds=false.
-func stripURLCredentials(connStr string) (cleaned string, hadCreds bool, user string) {
+// component (if any) so callers can produce a helpful error message.
+//
+// A string with a scheme that does not parse is an error rather than "no
+// credentials": a password containing an unescaped special character is the
+// commonest way to produce one, and passing it through would store that
+// password in the plaintext config. The error is deliberately not the parser's
+// own, which quotes the whole string.
+func stripURLCredentials(connStr string) (cleaned string, hadCreds bool, user string, err error) {
 	if connStr == "" {
-		return "", false, ""
+		return "", false, "", nil
 	}
-	u, err := url.Parse(connStr)
-	if err != nil || u.User == nil {
-		return connStr, false, ""
+	u, parseErr := url.Parse(connStr)
+	if parseErr != nil {
+		if strings.Contains(connStr, "://") {
+			return "", false, "", errUnparseableURL
+		}
+		return connStr, false, "", nil
+	}
+	if u.User == nil {
+		return connStr, false, "", nil
 	}
 	user = u.User.Username()
 	u.User = nil
-	return u.String(), true, user
+	return u.String(), true, user, nil
 }
+
+var errUnparseableURL = stderrors.New("not a valid URL")
 
 func resolveDriver(driverFlag, url, path string) string {
 	if driverFlag != "" {
@@ -131,17 +151,10 @@ type parsedConnString struct {
 }
 
 func parseConnectionString(connStr string) parsedConnString {
-	lower := strings.ToLower(connStr)
-
-	// File-extension shortcuts: .duckdb, .sqlite, .db, .sqlite3, .db3
-	for _, ext := range []string{".duckdb", ".sqlite3", ".sqlite", ".db3", ".db"} {
-		if strings.HasSuffix(lower, ext) {
-			return parsedConnString{Path: connStr}
-		}
-	}
-
-	// Plain file path with no recognized extension
-	if driver.IsFilePath(connStr) {
+	// A scheme decides before a file extension does: postgres://u:p@h/app.db
+	// is a URL whose database happens to end in .db, and reading it as a file
+	// path would store it, password included, without the credential check.
+	if !driver.IsConnectionURL(connStr) && driver.IsFilePath(connStr) {
 		return parsedConnString{Path: connStr}
 	}
 

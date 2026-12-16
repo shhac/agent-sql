@@ -165,12 +165,16 @@ func debugLog(format string, args ...any) {
 
 // redactConn returns the connection string with any embedded password replaced
 // by "***". Aliases and file paths pass through unchanged; URLs get their
-// userinfo password component cleared.
+// userinfo password component cleared. A URL that will not parse is withheld
+// whole: an unescaped character in the password is what usually breaks it.
 func redactConn(conn string) string {
 	if conn == "" {
 		return "(from env/config)"
 	}
 	u, err := url.Parse(conn)
+	if err != nil && strings.Contains(conn, "://") {
+		return "(unparseable URL withheld)"
+	}
 	if err != nil || u.Scheme == "" {
 		// Not a URL — alias or file path; safe to show as-is.
 		return conn
