@@ -82,8 +82,8 @@ github.com/rogpeppe/go-internal v1.15.0/go.mod h1:DrUVZyrJU+txYW5/1kwtXQSMFio52Z
 github.com/russross/blackfriday/v2 v2.1.0/go.mod h1:+Rmxgy9KzJVeS9/2gXHxylqXiyQDYRxCVz55jmeOWTM=
 github.com/shhac/lib-agent-cli v0.23.0 h1:MN07wlGD2fftyC3l3ZP3figFF7qW0XznlpAVJ8qrhZ0=
 github.com/shhac/lib-agent-cli v0.23.0/go.mod h1:+f4RsI2kX5rkh/BQW2Sr5KFXeZud/vL9RmwsUjeH7Fc=
-github.com/shhac/lib-agent-keyring v0.2.1 h1:VT5Vt0e6khgyLYmcD4PnaX0p2bBIWsIPQzDN5+RFfAA=
-github.com/shhac/lib-agent-keyring v0.2.1/go.mod h1:Q2f8HpDLb1tJkTgfWvqWHIdqRsCN5OcHmcgY3Upyh4A=
+github.com/shhac/lib-agent-keyring v0.2.2 h1:6Z7aVbL94wcq4YPHdGvSnq78BTZneEIUkkqgPmio7dk=
+github.com/shhac/lib-agent-keyring v0.2.2/go.mod h1:Q2f8HpDLb1tJkTgfWvqWHIdqRsCN5OcHmcgY3Upyh4A=
 github.com/shhac/lib-agent-mcp v0.24.0 h1:SBTldY9sM+wA6eW48zX0Z0QYQUdarNjWzknxav+I/AU=
 github.com/shhac/lib-agent-mcp v0.24.0/go.mod h1:K8zwo67qSuJKW1+qVIyMIQigCZqzpTJ2/SzVKFw+DZw=
 github.com/shhac/lib-agent-oauth-client v0.2.0 h1:QnEQP3WZPw+kuLwlLu6LqbVIqRw+tBvwiHrlOBBiPo0=
