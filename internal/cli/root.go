@@ -4,6 +4,9 @@ package cli
 import (
 	"github.com/spf13/cobra"
 
+	libcli "github.com/shhac/lib-agent-cli/cli"
+	agentmcp "github.com/shhac/lib-agent-mcp"
+
 	cliconfig "github.com/shhac/agent-sql/internal/cli/config"
 	"github.com/shhac/agent-sql/internal/cli/connection"
 	clicredential "github.com/shhac/agent-sql/internal/cli/credential"
@@ -13,8 +16,6 @@ import (
 	"github.com/shhac/agent-sql/internal/config"
 	"github.com/shhac/agent-sql/internal/credential"
 	"github.com/shhac/agent-sql/internal/output"
-	libcli "github.com/shhac/lib-agent-cli/cli"
-	agentmcp "github.com/shhac/lib-agent-mcp"
 )
 
 // GlobalFlags carries the persistent flags shared by every command. The
@@ -53,6 +54,19 @@ func (g *GlobalFlags) schemaGlobals() schema.SchemaGlobals {
 	}
 }
 
+// persistedFormat is the stored output format for a command. query.format
+// applies only to the csv-capable command class (the same AllowFormats
+// annotation the validator consults); defaults.format covers everything else.
+func persistedFormat(s config.Settings, csvCapable bool) string {
+	if csvCapable && s.Query != nil && s.Query.Format != "" {
+		return s.Query.Format
+	}
+	if s.Defaults != nil {
+		return s.Defaults.Format
+	}
+	return ""
+}
+
 func newRootCmd(version string) *cobra.Command {
 	g := &GlobalFlags{}
 
@@ -63,23 +77,16 @@ func newRootCmd(version string) *cobra.Command {
 		Globals:       &g.Globals,
 		DefaultFormat: output.FormatNDJSON,
 		ConfigDefaults: func(cmd *cobra.Command) {
-			// Persisted format defaults are flag resolution, so they're
-			// folded into the flag here at the boundary — before NewRoot
-			// validates --format, so a bad stored value errors like a bad
-			// flag. query.format applies only to the csv-capable command
-			// class (the same AllowFormats annotation the validator
-			// consults); defaults.format covers everything else. Downstream
-			// code sees one authoritative g.Format.
-			if g.Format != "" {
-				return
-			}
+			// Persisted defaults are flag resolution, so they're folded into
+			// the flags here at the boundary — before NewRoot validates
+			// --format, so a bad stored value errors like a bad flag.
+			// Downstream code sees one authoritative g.Format and g.TimeoutMS.
 			s := config.Read().Settings
-			if libcli.FormatAllowed(cmd, "csv") && s.Query != nil && s.Query.Format != "" {
-				g.Format = s.Query.Format
-				return
+			if g.Format == "" {
+				g.Format = persistedFormat(s, libcli.FormatAllowed(cmd, "csv"))
 			}
-			if s.Defaults != nil {
-				g.Format = s.Defaults.Format
+			if g.TimeoutMS <= 0 {
+				g.TimeoutMS = s.TimeoutMS()
 			}
 		},
 		UnknownHint: "run 'agent-sql usage' to see the available commands",
@@ -102,7 +109,7 @@ func newRootCmd(version string) *cobra.Command {
 	// stderr before execution. Stdout stays clean NDJSON regardless.
 
 	// Register command groups
-	registerRunCommand(root, g)
+	root.AddCommand(query.NewRunCommand(g.allGlobals, "Execute a SQL query (top-level alias for query run)"))
 	registerUsageCommand(root)
 	query.Register(root, g.allGlobals)
 	schema.Register(root, g.schemaGlobals)

@@ -56,8 +56,8 @@ cmd/
 internal/
   cli/                        # cobra commands; root has SilenceErrors=true so RunE errors propagate
                               # as exit codes without cobra reprinting them.
-    root.go                   # global flags (-c, --format, --expand, --full, --timeout)
-    run.go                    # top-level `run` alias
+    root.go                   # global flags (-c, --format, --expand, --full, --timeout);
+                              # top-level `run` is query.NewRunCommand registered a second time
     usage.go                  # LLM reference card
     shared/                   # WithConnection helper, GlobalFlags, RegisterUsage
     query/                    # query run/sample/explain/count/usage
@@ -143,6 +143,8 @@ internal/
 - **Embedded credentials**: stored connection URLs reject `user:pass@` at add/update time (config is plaintext on disk). Ad-hoc `-c <url>` preserves embedded creds because they're per-process and never written.
 - **Keyword guard**: Shared read-only guard for PG and MSSQL. Blocks statements starting with INSERT, UPDATE, DELETE, CREATE, ALTER, DROP, TRUNCATE, MERGE, GRANT, REVOKE. PG also uses server-side `BEGIN READ ONLY`.
 - **Shared drivers**: CockroachDB uses the pg driver and MariaDB the mysql driver. They have no package of their own: a Registry entry gives each its defaults, a `connectors` row points it at the shared connect functions, and the driver name is passed to mysql as its variant (MariaDB spells its statement timeout differently).
+- **Settings**: `config.SettingDefs` (internal/config/settings.go) is the one table of keys, bounds and defaults. `config list-keys` prints it and the typed readers (`Settings.Limit()`, `MaxRows()`, `TimeoutMS()`, `TruncationMaxLength()`) fall back to it, so a default is written down once.
+- **Timeout**: `--timeout` > stored `query.timeout` > the 30s default, folded into `g.TimeoutMS` in the root `ConfigDefaults` hook. `shared.Connect` (and its read-only form `WithConnection`) owns the deadline and reports a passed one as a retryable "Timed out after Nms." whatever the driver called it.
 - **Connection target**: `config.Connection.Target()` is where a host:port connection points (stored fields, then the stored URL, then the default port). Display and connect both call it. `driver.ParseHostURL` is the only parser of that URL grammar.
 - **Credential failure contract**: `credential.Get` returns an error, never a placeholder, when a keychain-held secret cannot be read (locked, absent, missing, corrupt). `Store` refuses a locked keychain rather than writing plaintext; `Remove` keeps the index entry when the secret could not be deleted. The `__KEYCHAIN__` sentinel never leaves the package. Both stored shapes are pinned by `TestStoredShapes`.
 - **Stored URLs fail closed**: a `scheme://` string that does not parse is refused at `connection add`/`update`, because an unescaped character in an embedded password is what usually breaks it. A scheme decides before a file extension does.

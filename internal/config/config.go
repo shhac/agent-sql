@@ -29,33 +29,6 @@ type Connection struct {
 	Options    map[string]string `json:"options,omitempty"`
 }
 
-// Settings holds persistent configuration settings.
-type Settings struct {
-	Defaults   *DefaultsSettings   `json:"defaults,omitempty"`
-	Query      *QuerySettings      `json:"query,omitempty"`
-	Truncation *TruncationSettings `json:"truncation,omitempty"`
-}
-
-// DefaultsSettings holds default output settings.
-type DefaultsSettings struct {
-	Limit  *int   `json:"limit,omitempty"`
-	Format string `json:"format,omitempty"`
-}
-
-// QuerySettings holds query execution settings.
-type QuerySettings struct {
-	Timeout *int `json:"timeout,omitempty"`
-	MaxRows *int `json:"maxRows,omitempty"`
-	// Format is the default output format for query commands (the csv-capable
-	// class); it falls back to DefaultsSettings.Format when unset.
-	Format string `json:"format,omitempty"`
-}
-
-// TruncationSettings holds string truncation settings.
-type TruncationSettings struct {
-	MaxLength *int `json:"maxLength,omitempty"`
-}
-
 // Config is the top-level configuration structure.
 type Config struct {
 	DefaultConnection string                `json:"default_connection,omitempty"`
@@ -228,49 +201,6 @@ func SetDefault(alias string) error {
 	})
 }
 
-// GetSetting reads a dotted config key (e.g. "query.timeout").
-func GetSetting(key string) any {
-	cfg := Read()
-	parts := strings.Split(key, ".")
-	var current any = settingsToMap(cfg.Settings)
-	for _, part := range parts {
-		m, ok := current.(map[string]any)
-		if !ok {
-			return nil
-		}
-		current = m[part]
-	}
-	return current
-}
-
-// UpdateSetting writes a dotted config key.
-func UpdateSetting(key string, value any) error {
-	return update(func(cfg *Config) error {
-		parts := strings.Split(key, ".")
-		m := settingsToMap(cfg.Settings)
-		parent := m
-		for _, part := range parts[:len(parts)-1] {
-			child, ok := parent[part].(map[string]any)
-			if !ok {
-				child = make(map[string]any)
-				parent[part] = child
-			}
-			parent = child
-		}
-		parent[parts[len(parts)-1]] = value
-		cfg.Settings = mapToSettings(m)
-		return nil
-	})
-}
-
-// ResetSettings clears all settings to defaults.
-func ResetSettings() error {
-	return update(func(cfg *Config) error {
-		cfg.Settings = Settings{}
-		return nil
-	})
-}
-
 // ConnectionNotFoundError is returned when a connection alias doesn't exist.
 type ConnectionNotFoundError struct {
 	Alias     string
@@ -299,23 +229,3 @@ func connectionAliases(cfg *Config) []string {
 	}
 	return aliases
 }
-
-func settingsToMap(s Settings) map[string]any {
-	data, _ := json.Marshal(s)
-	var m map[string]any
-	_ = json.Unmarshal(data, &m)
-	if m == nil {
-		m = make(map[string]any)
-	}
-	return m
-}
-
-func mapToSettings(m map[string]any) Settings {
-	data, _ := json.Marshal(m)
-	var s Settings
-	_ = json.Unmarshal(data, &s)
-	return s
-}
-
-// Display rendering (DisplayURL, EffectiveHost, EffectivePort, etc.) lives
-// in display.go.

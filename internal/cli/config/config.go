@@ -2,16 +2,18 @@ package config
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
 
+	libcli "github.com/shhac/lib-agent-cli/cli"
+	agentout "github.com/shhac/lib-agent-output"
+
 	"github.com/shhac/agent-sql/internal/cli/shared"
 	"github.com/shhac/agent-sql/internal/config"
 	"github.com/shhac/agent-sql/internal/output"
-	libcli "github.com/shhac/lib-agent-cli/cli"
-	agentout "github.com/shhac/lib-agent-output"
 )
 
 const usageText = `config — Manage CLI settings
@@ -37,38 +39,10 @@ EXAMPLES:
   agent-sql config reset
 `
 
-type keyDef struct {
-	key          string
-	description  string
-	keyType      string // "number" or "string"
-	defaultValue any
-	min          int
-	max          int
-	allowed      []string
-}
-
-var validKeys = []keyDef{
-	{key: "defaults.format", description: "Default output format (all commands)", keyType: "string", defaultValue: "jsonl", allowed: []string{"jsonl", "json", "yaml"}},
-	{key: "defaults.limit", description: "Default row limit for queries", keyType: "number", defaultValue: 20, min: 1, max: 1000},
-	{key: "query.format", description: "Default output format for query commands (overrides defaults.format there)", keyType: "string", defaultValue: "jsonl", allowed: []string{"jsonl", "json", "yaml", "csv"}},
-	{key: "query.timeout", description: "Query timeout in milliseconds", keyType: "number", defaultValue: 30000, min: 1000, max: 300000},
-	{key: "query.maxRows", description: "Maximum rows per query", keyType: "number", defaultValue: 10000, min: 1, max: 10000},
-	{key: "truncation.maxLength", description: "String truncation threshold", keyType: "number", defaultValue: 200, min: 50, max: 100000},
-}
-
-func findKey(key string) *keyDef {
-	for i := range validKeys {
-		if validKeys[i].key == key {
-			return &validKeys[i]
-		}
-	}
-	return nil
-}
-
 func validKeyNames() string {
-	names := make([]string, len(validKeys))
-	for i, k := range validKeys {
-		names[i] = k.key
+	names := make([]string, len(config.SettingDefs))
+	for i, def := range config.SettingDefs {
+		names[i] = def.Key
 	}
 	return strings.Join(names, ", ")
 }
@@ -100,7 +74,7 @@ func registerGet(parent *cobra.Command, globals func() *shared.GlobalFlags) {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			g := globals()
 			resolver := func(key string) (any, error) {
-				if findKey(key) == nil {
+				if _, ok := config.FindSetting(key); !ok {
 					return nil, agentout.Newf(agentout.FixableByAgent,
 						"no setting %q; valid keys: %s", key, validKeyNames())
 				}
@@ -120,10 +94,9 @@ func registerSet(parent *cobra.Command, globals func() *shared.GlobalFlags) {
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			key, rawValue := args[0], args[1]
-			def := findKey(key)
-			if def == nil {
-				err := fmt.Errorf("unknown key: %q. Valid keys: %s", key, validKeyNames())
-				return err
+			def, ok := config.FindSetting(key)
+			if !ok {
+				return fmt.Errorf("unknown key: %q. Valid keys: %s", key, validKeyNames())
 			}
 
 			value, err := parseConfigValue(def, rawValue)
@@ -164,21 +137,9 @@ func registerListKeys(parent *cobra.Command, globals func() *shared.GlobalFlags)
 		Short: "List all valid config keys with defaults",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			keys := make([]any, 0, len(validKeys))
-			for _, k := range validKeys {
-				entry := map[string]any{
-					"key":         k.key,
-					"type":        k.keyType,
-					"default":     k.defaultValue,
-					"description": k.description,
-				}
-				if k.keyType == "number" {
-					entry["min"] = k.min
-					entry["max"] = k.max
-				} else {
-					entry["allowed_values"] = k.allowed
-				}
-				keys = append(keys, entry)
+			keys := make([]any, 0, len(config.SettingDefs))
+			for _, def := range config.SettingDefs {
+				keys = append(keys, keyRecord(def))
 			}
 			output.PrintList(globals().Format, keys, nil, true)
 			return nil
@@ -187,30 +148,36 @@ func registerListKeys(parent *cobra.Command, globals func() *shared.GlobalFlags)
 	parent.AddCommand(listKeys)
 }
 
-func parseConfigValue(def *keyDef, raw string) (any, error) {
-	if def.keyType == "string" {
-		found := false
-		for _, v := range def.allowed {
-			if v == raw {
-				found = true
-				break
-			}
-		}
-		if !found {
-			return nil, fmt.Errorf("%q must be one of: %s. Got: %q", def.key, strings.Join(def.allowed, ", "), raw)
+func keyRecord(def config.SettingDef) map[string]any {
+	record := map[string]any{"key": def.Key, "default": def.Default, "description": def.Description}
+	if !def.IsNumber() {
+		record["type"] = "string"
+		record["allowed_values"] = def.Allowed
+		return record
+	}
+	record["type"] = "number"
+	record["min"] = def.Min
+	record["max"] = def.Max
+	return record
+}
+
+func parseConfigValue(def config.SettingDef, raw string) (any, error) {
+	if !def.IsNumber() {
+		if !slices.Contains(def.Allowed, raw) {
+			return nil, fmt.Errorf("%q must be one of: %s. Got: %q", def.Key, strings.Join(def.Allowed, ", "), raw)
 		}
 		return raw, nil
 	}
 
 	num, err := strconv.Atoi(raw)
 	if err != nil {
-		return nil, fmt.Errorf("%q must be an integer. Got: %q", def.key, raw)
+		return nil, fmt.Errorf("%q must be an integer. Got: %q", def.Key, raw)
 	}
-	if num < def.min {
-		return nil, fmt.Errorf("%q minimum is %d. Got: %d", def.key, def.min, num)
+	if num < def.Min {
+		return nil, fmt.Errorf("%q minimum is %d. Got: %d", def.Key, def.Min, num)
 	}
-	if num > def.max {
-		return nil, fmt.Errorf("%q maximum is %d. Got: %d", def.key, def.max, num)
+	if num > def.Max {
+		return nil, fmt.Errorf("%q maximum is %d. Got: %d", def.Key, def.Max, num)
 	}
 	return num, nil
 }

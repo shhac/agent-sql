@@ -189,19 +189,11 @@ func resolveLimit(flagLimit int) int {
 	if flagLimit > 0 {
 		return flagLimit
 	}
-	cfg := config.Read()
-	if cfg.Settings.Defaults != nil && cfg.Settings.Defaults.Limit != nil {
-		return *cfg.Settings.Defaults.Limit
-	}
-	return 20
+	return config.Read().Settings.Limit()
 }
 
 func resolveMaxRows() int {
-	cfg := config.Read()
-	if cfg.Settings.Query != nil && cfg.Settings.Query.MaxRows != nil {
-		return *cfg.Settings.Query.MaxRows
-	}
-	return 10000
+	return config.Read().Settings.MaxRows()
 }
 
 func isWriteResult(result *driver.QueryResult) bool {
@@ -220,11 +212,7 @@ func makeWriter(render RenderOpts, columns []string) *truncation.TruncatingWrite
 		}
 	}
 
-	maxLen := truncation.DefaultMaxLength
-	cfg := config.Read()
-	if cfg.Settings.Truncation != nil && cfg.Settings.Truncation.MaxLength != nil {
-		maxLen = *cfg.Settings.Truncation.MaxLength
-	}
+	maxLen := config.Read().Settings.TruncationMaxLength()
 
 	var inner output.ResultWriter
 	if render.Compact {

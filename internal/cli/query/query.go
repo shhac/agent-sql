@@ -8,11 +8,12 @@ import (
 
 	"github.com/spf13/cobra"
 
+	libcli "github.com/shhac/lib-agent-cli/cli"
+
 	"github.com/shhac/agent-sql/internal/cli/shared"
 	"github.com/shhac/agent-sql/internal/driver"
 	"github.com/shhac/agent-sql/internal/output"
 	"github.com/shhac/agent-sql/internal/resolve"
-	libcli "github.com/shhac/lib-agent-cli/cli"
 )
 
 const usageText = `QUERY COMMANDS
@@ -89,36 +90,37 @@ func Register(root *cobra.Command, globals func() *shared.GlobalFlags) {
 }
 
 func registerRun(parent *cobra.Command, globals func() *shared.GlobalFlags) {
+	parent.AddCommand(NewRunCommand(globals, "Execute a SQL query"))
+}
+
+// NewRunCommand builds the run command. It is registered twice, as `query run`
+// and as the top-level `run`, so the two cannot drift apart.
+func NewRunCommand(globals func() *shared.GlobalFlags, short string) *cobra.Command {
 	var limit int
 	var write bool
 
 	run := &cobra.Command{
 		Use:   `run "<sql>"`,
-		Short: "Execute a SQL query",
+		Short: short,
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			g := globals()
-			ctx, cancel := shared.MakeContext(g.TimeoutMS)
-			defer cancel()
-			drv, err := resolve.Resolve(ctx, resolve.Opts{Connection: g.Connection, Write: write})
-			if err != nil {
-				return err
-			}
-			defer func() { _ = drv.Close() }()
-
-			return ExecuteRun(ctx, drv, args[0], limit, write, RenderOpts{
-				Expand:     g.Expand,
-				Full:       g.Full,
-				Compact:    g.Compact,
-				FormatFlag: g.Format,
-				Connection: g.Connection,
-				Debug:      g.Debug,
+			opts := resolve.Opts{Connection: g.Connection, Write: write}
+			return shared.Connect(opts, g.TimeoutMS, func(ctx context.Context, drv driver.Connection) error {
+				return ExecuteRun(ctx, drv, args[0], limit, write, RenderOpts{
+					Expand:     g.Expand,
+					Full:       g.Full,
+					Compact:    g.Compact,
+					FormatFlag: g.Format,
+					Connection: g.Connection,
+					Debug:      g.Debug,
+				})
 			})
 		},
 	}
 	run.Flags().IntVarP(&limit, "limit", "l", 0, "Maximum rows to return")
 	run.Flags().BoolVar(&write, "write", false, "Enable write mode")
-	parent.AddCommand(run)
+	return run
 }
 
 func registerSample(parent *cobra.Command, globals func() *shared.GlobalFlags) {
