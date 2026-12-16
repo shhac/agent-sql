@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strings"
 
 	"github.com/shhac/agent-sql/internal/driver"
 	"github.com/shhac/agent-sql/internal/errors"
@@ -46,10 +47,20 @@ func Connect(ctx context.Context, opts Opts) (driver.Connection, error) {
 		path:     opts.Path,
 		readonly: opts.Readonly,
 		prelude:  buildOptionsPrelude(opts.Options),
+		lock:     configLock(opts.Options),
 	}
 
-	// Verify database is accessible
-	if _, err := conn.exec(ctx, "SELECT 1"); err != nil {
+	// DuckDB 2 switches to an "agent mode" when it sees an AI agent in the
+	// environment: a notice on stderr for every start and errors as JSON, which
+	// would replace the text classifyError reads. Older CLIs reject the flag
+	// that turns it off, so the accessibility check doubles as the probe.
+	conn.flags = []string{"-no-agent"}
+	_, err := conn.exec(ctx, "SELECT 1")
+	if err != nil && strings.Contains(err.Error(), "-no-agent") {
+		conn.flags = nil
+		_, err = conn.exec(ctx, "SELECT 1")
+	}
+	if err != nil {
 		return nil, err
 	}
 
@@ -58,9 +69,11 @@ func Connect(ctx context.Context, opts Opts) (driver.Connection, error) {
 
 type duckdbConn struct {
 	bin      string
+	flags    []string // CLI flags every invocation carries
 	path     string
 	readonly bool
 	prelude  string // SET / INSTALL+LOAD statements run before every query
+	lock     string // locks the configuration for everything not run with --write
 }
 
 // Options-prelude rendering (buildOptionsPrelude, writeExtensions,
@@ -74,29 +87,32 @@ func findBin() string {
 }
 
 func (c *duckdbConn) Query(ctx context.Context, sqlStr string, opts driver.QueryOpts) (*driver.QueryResult, error) {
-	cmd := driver.DetectCommand(sqlStr, writeCommands)
-	if cmd != "" && opts.Write {
-		if err := c.execWrite(ctx, sqlStr); err != nil {
+	if !opts.Write {
+		if err := c.requireReadOnly(ctx, sqlStr); err != nil {
 			return nil, err
 		}
-		return &driver.QueryResult{
-			Columns:      nil,
-			Rows:         nil,
-			RowsAffected: 0,
-			Command:      cmd,
-		}, nil
+		return c.queryRows(ctx, c.buildArgs(sqlStr), sqlStr)
 	}
 
-	rows, err := c.exec(ctx, sqlStr)
+	cmd := driver.DetectCommand(sqlStr, writeCommands)
+	if cmd == "" {
+		return c.queryRows(ctx, c.buildArgsWrite(sqlStr), sqlStr)
+	}
+	if err := c.execWrite(ctx, sqlStr); err != nil {
+		return nil, err
+	}
+	return &driver.QueryResult{Command: cmd}, nil
+}
+
+func (c *duckdbConn) queryRows(ctx context.Context, args []string, sqlStr string) (*driver.QueryResult, error) {
+	rows, err := c.run(ctx, args, sqlStr)
 	if err != nil {
 		return nil, err
 	}
-
 	var columns []string
 	if len(rows) > 0 {
 		columns = orderedKeys(rows[0])
 	}
-
 	return &driver.QueryResult{Columns: columns, Rows: rows}, nil
 }
 

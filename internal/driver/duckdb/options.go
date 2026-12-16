@@ -54,3 +54,15 @@ func writeSetStmt(sb *strings.Builder, key, value string) {
 	sb.WriteString(strings.ReplaceAll(value, "'", "''"))
 	sb.WriteString("'; ")
 }
+
+// configLock is the statement that stops a query changing settings. Setting
+// the lock a second time is an error, so a connection that already turns it on
+// is left alone.
+func configLock(opts map[string]string) string {
+	for k, v := range opts {
+		if strings.EqualFold(k, "lock_configuration") && strings.EqualFold(strings.TrimSpace(v), "true") {
+			return ""
+		}
+	}
+	return "SET lock_configuration=true; "
+}

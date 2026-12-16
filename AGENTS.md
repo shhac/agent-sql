@@ -29,7 +29,7 @@ Design docs live in `design-docs/` (gitignored, local-only). If present:
 - **PG/CockroachDB read-only** — keyword-based guard + `SET default_transaction_read_only = on` + `BEGIN READ ONLY` per query. Defense in depth.
 - **SQLite readonly** — `SQLITE_OPEN_READONLY` via `?mode=ro` DSN. OS-level enforcement.
 - **MySQL/MariaDB readonly** — `START TRANSACTION READ ONLY` per query + session-level enforcement. MariaDB uses `max_statement_time` for timeout (vs MySQL's `MAX_EXECUTION_TIME`).
-- **DuckDB readonly** — `-readonly` CLI flag, engine-level enforcement (like SQLite). No guard needed.
+- **DuckDB readonly** — three layers, because `-readonly` protects only the database file (`COPY … TO`, `EXPORT DATABASE`, `SET log_query_path` and persistent secrets still write to disk). Without `--write`: DuckDB's own parser (`json_serialize_sql`, one extra CLI start per query) must accept every statement as SELECT-shaped (`readonly.go`), the configuration is locked after the connection's options (table functions like `enable_logging` change settings from inside a SELECT), and `-readonly` guards the file. CLI dot-commands are refused in every mode (`guard.go`). Reading arbitrary files (`read_text`, `read_csv`) is not restricted.
 - **Snowflake readonly** — client-side keyword allowlist + `MULTI_STATEMENT_COUNT=1`.
 - **MSSQL readonly** — keyword-based guard. Server-side `db_datareader` role recommended for production.
 - **Subprocess drivers** — pattern for databases without lightweight native drivers. Spawns CLI tool with NDJSON output. See `design-docs/subprocess-drivers.md`.

@@ -162,7 +162,7 @@ The agent may set `--username` and `--write` on the user's behalf, but secret va
 ## Safety
 
 - **Read-only by default**: writes require `--write` flag AND a credential with write permission
-- **Defense in depth**: PG/CockroachDB uses read-only transactions + keyword guard; MySQL/MariaDB uses `START TRANSACTION READ ONLY` + single-statement enforcement; SQLite uses OS-level `SQLITE_OPEN_READONLY`; DuckDB uses `-readonly` CLI flag; Snowflake uses keyword allowlist + `MULTI_STATEMENT_COUNT=1`; MSSQL uses keyword-based guard (server-side `db_datareader` role recommended)
+- **Defense in depth**: PG/CockroachDB uses read-only transactions + keyword guard; MySQL/MariaDB uses `START TRANSACTION READ ONLY` + single-statement enforcement; SQLite uses OS-level `SQLITE_OPEN_READONLY`; DuckDB uses `-readonly` plus a SELECT-only statement check (without `--write`, only `SELECT`/`FROM`/`WITH`/`VALUES`/`DESCRIBE`/`SHOW`/`SUMMARIZE` and `EXPLAIN` of those run — no `COPY`, `SET`, `ATTACH`, `PRAGMA`, `CALL`; use `SELECT * FROM pragma_table_info('t')` and connection `--option` for settings) and never runs CLI dot-commands; Snowflake uses keyword allowlist + `MULTI_STATEMENT_COUNT=1`; MSSQL uses keyword-based guard (server-side `db_datareader` role recommended)
 - **Result cap**: `query.maxRows` (default 10,000)
 - **Timeout**: `query.timeout` (default 30s), override per-command with `--timeout <ms>`
 

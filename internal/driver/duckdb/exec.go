@@ -12,23 +12,33 @@ import (
 	"github.com/shhac/agent-sql/internal/errors"
 )
 
+// buildArgs is the read-only invocation. It locks the configuration after the
+// connection's own settings, because DuckDB lets a SELECT change settings
+// through table functions such as enable_logging, and several settings name a
+// file to write.
 func (c *duckdbConn) buildArgs(sql string) []string {
-	args := []string{"-cmd", ".mode jsonlines"}
+	args := c.baseArgs()
 	if c.path != "" && c.readonly {
 		args = append(args, "-readonly")
 	}
 	if c.path != "" {
 		args = append(args, c.path)
 	}
-	args = append(args, "-c", c.prelude+sql)
-	return args
+	return append(args, "-c", c.prelude+c.lock+sql)
+}
+
+func (c *duckdbConn) baseArgs() []string {
+	return append(append([]string{}, c.flags...), "-cmd", ".mode jsonlines")
 }
 
 func (c *duckdbConn) exec(ctx context.Context, sql string) ([]map[string]any, error) {
+	return c.run(ctx, c.buildArgs(sql), sql)
+}
+
+func (c *duckdbConn) run(ctx context.Context, args []string, sql string) ([]map[string]any, error) {
 	if err := rejectShellCommand(sql); err != nil {
 		return nil, err
 	}
-	args := c.buildArgs(sql)
 	cmd := exec.CommandContext(ctx, c.bin, args...)
 
 	var stderrBuf strings.Builder
@@ -74,7 +84,7 @@ func (c *duckdbConn) execWrite(ctx context.Context, sql string) error {
 }
 
 func (c *duckdbConn) buildArgsWrite(sql string) []string {
-	args := []string{"-cmd", ".mode jsonlines"}
+	args := c.baseArgs()
 	if c.path != "" {
 		args = append(args, c.path)
 	}
