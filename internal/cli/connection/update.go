@@ -72,7 +72,7 @@ func registerUpdate(parent *cobra.Command, globals func() *shared.GlobalFlags) {
 				return err
 			}
 
-			output.PrintResult(globals().Format, map[string]any{"ok": true, "alias": alias, "updated": updated}, true)
+			output.PrintResult(globals().Format, map[string]any{"ok": true, "alias": alias, "updated": updated})
 			return nil
 		},
 	}

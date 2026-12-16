@@ -22,7 +22,7 @@ func registerList(parent *cobra.Command, globals func() *shared.GlobalFlags) {
 				items = append(items, conn.AsReceipt(alias, alias == defaultAlias))
 			}
 
-			output.PrintList(globals().Format, items, nil, true)
+			output.PrintList(globals().Format, items, nil)
 			return nil
 		},
 	}

@@ -97,7 +97,7 @@ func executeStreaming(ctx context.Context, streamer driver.StreamingQuerier, sql
 		// Write result
 		output.PrintResult(render.FormatFlag, map[string]any{
 			"result": "ok", "rows_affected": sr.RowsAffected, "command": sr.Command,
-		}, true)
+		})
 		return nil
 	}
 	defer func() { _ = sr.Iterator.Close() }()
@@ -141,7 +141,7 @@ func executeBuffered(ctx context.Context, drv driver.Connection, sql string, opt
 	if write && isWriteResult(result) {
 		output.PrintResult(render.FormatFlag, map[string]any{
 			"result": "ok", "rows_affected": result.RowsAffected, "command": result.Command,
-		}, true)
+		})
 		return nil
 	}
 

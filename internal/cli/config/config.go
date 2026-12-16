@@ -108,7 +108,7 @@ func registerSet(parent *cobra.Command, globals func() *shared.GlobalFlags) {
 				return err
 			}
 
-			output.PrintResult(globals().Format, map[string]any{"ok": true, "key": key, "value": value}, true)
+			output.PrintResult(globals().Format, map[string]any{"ok": true, "key": key, "value": value})
 			return nil
 		},
 	}
@@ -124,7 +124,7 @@ func registerReset(parent *cobra.Command, globals func() *shared.GlobalFlags) {
 			if err := config.ResetSettings(); err != nil {
 				return err
 			}
-			output.PrintResult(globals().Format, map[string]any{"ok": true, "message": "Settings reset to defaults"}, true)
+			output.PrintResult(globals().Format, map[string]any{"ok": true, "message": "Settings reset to defaults"})
 			return nil
 		},
 	}
@@ -141,7 +141,7 @@ func registerListKeys(parent *cobra.Command, globals func() *shared.GlobalFlags)
 			for _, def := range config.SettingDefs {
 				keys = append(keys, keyRecord(def))
 			}
-			output.PrintList(globals().Format, keys, nil, true)
+			output.PrintList(globals().Format, keys, nil)
 			return nil
 		},
 	}

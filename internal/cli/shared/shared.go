@@ -7,20 +7,24 @@ import (
 	"fmt"
 	"time"
 
+	libcli "github.com/shhac/lib-agent-cli/cli"
+
 	"github.com/shhac/agent-sql/internal/driver"
 	"github.com/shhac/agent-sql/internal/errors"
 	"github.com/shhac/agent-sql/internal/resolve"
 )
 
-// GlobalFlags holds global CLI flag values shared across sub-packages.
+// GlobalFlags carries the persistent flags every command reads. The
+// family-shared --format/--timeout/--debug live in the embedded
+// libcli.Globals; the rest are agent-sql's own. The root command binds one
+// instance and every command group reads that same instance.
 type GlobalFlags struct {
+	libcli.Globals // Format, TimeoutMS, Debug
+
 	Connection string
-	Format     string
 	Expand     string
 	Full       bool
-	TimeoutMS  int
 	Compact    bool
-	Debug      bool
 }
 
 // MakeContext returns a context with an optional timeout.

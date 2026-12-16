@@ -45,23 +45,16 @@ func NewWriter(w io.Writer, format Format, columns []string) ResultWriter {
 // shared funnel so output colorizes on a terminal. Known array fields are
 // coerced to [] before nil-pruning so an empty result renders as an empty
 // array rather than disappearing.
-func PrintResult(flagFormat string, data any, prune bool) {
-	pruner := out.Pruner(fixNilArrays)
-	if prune {
-		pruner = out.Chain(fixNilArrays, out.PruneNils)
-	}
+func PrintResult(flagFormat string, data any) {
+	pruner := out.Chain(fixNilArrays, out.PruneNils)
 	_ = out.Print(os.Stdout, data, displayFormat(ResolveFormat(flagFormat)), pruner)
 }
 
 // PrintList writes list-shaped output honoring the --format flag value:
 // NDJSON records (default, one per line) with optional @-meta trailer lines,
 // or a {"data": [...]} envelope for json/yaml — the family list contract.
-func PrintList(flagFormat string, items []any, meta map[string]any, prune bool) {
-	var pruner out.Pruner
-	if prune {
-		pruner = out.PruneNils
-	}
-	_ = out.WriteList(os.Stdout, displayFormat(ResolveFormat(flagFormat)), items, meta, pruner)
+func PrintList(flagFormat string, items []any, meta map[string]any) {
+	_ = out.WriteList(os.Stdout, displayFormat(ResolveFormat(flagFormat)), items, meta, out.PruneNils)
 }
 
 // arrayFields are the output-map keys whose values are always arrays. After a

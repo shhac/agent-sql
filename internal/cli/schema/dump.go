@@ -8,9 +8,10 @@ import (
 
 	"github.com/spf13/cobra"
 
+	libcli "github.com/shhac/lib-agent-cli/cli"
+
 	"github.com/shhac/agent-sql/internal/cli/shared"
 	"github.com/shhac/agent-sql/internal/driver"
-	libcli "github.com/shhac/lib-agent-cli/cli"
 )
 
 // tableDump is one table's full schema in the dump output.
@@ -22,7 +23,7 @@ type tableDump struct {
 	Constraints []driver.ConstraintInfo `json:"constraints"`
 }
 
-func registerDump(parent *cobra.Command, globals func() SchemaGlobals) {
+func registerDump(parent *cobra.Command, globals func() *shared.GlobalFlags) {
 	var tables string
 	var includeSystem bool
 
@@ -46,7 +47,7 @@ func registerDump(parent *cobra.Command, globals func() SchemaGlobals) {
 				if err != nil {
 					return err
 				}
-				printResult(map[string]any{"tables": result}, g, true, "dump")
+				printResult(map[string]any{"tables": result}, g, "dump")
 				return nil
 			})
 		},

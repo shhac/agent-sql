@@ -18,42 +18,6 @@ import (
 	"github.com/shhac/agent-sql/internal/output"
 )
 
-// GlobalFlags carries the persistent flags shared by every command. The
-// family-shared --format/--timeout/--debug live in the embedded libcli.Globals;
-// the rest are agent-sql domain flags (connection, truncation expansion, output
-// shape).
-type GlobalFlags struct {
-	libcli.Globals // Format, TimeoutMS, Debug
-
-	Connection string
-	Expand     string
-	Full       bool
-	Compact    bool
-}
-
-// allGlobals returns all global flag values for query commands.
-func (g *GlobalFlags) allGlobals() *shared.GlobalFlags {
-	return &shared.GlobalFlags{
-		Connection: g.Connection,
-		Format:     g.Format,
-		Expand:     g.Expand,
-		Full:       g.Full,
-		TimeoutMS:  g.TimeoutMS,
-		Compact:    g.Compact,
-		Debug:      g.Debug,
-	}
-}
-
-// schemaGlobals returns global flags for schema commands.
-func (g *GlobalFlags) schemaGlobals() schema.SchemaGlobals {
-	return schema.SchemaGlobals{
-		Connection: g.Connection,
-		TimeoutMS:  g.TimeoutMS,
-		Format:     g.Format,
-		Compact:    g.Compact,
-	}
-}
-
 // persistedFormat is the stored output format for a command. query.format
 // applies only to the csv-capable command class (the same AllowFormats
 // annotation the validator consults); defaults.format covers everything else.
@@ -68,7 +32,8 @@ func persistedFormat(s config.Settings, csvCapable bool) string {
 }
 
 func newRootCmd(version string) *cobra.Command {
-	g := &GlobalFlags{}
+	g := &shared.GlobalFlags{}
+	globals := func() *shared.GlobalFlags { return g }
 
 	root := libcli.NewRoot(libcli.Options{
 		Use:           "agent-sql",
@@ -104,18 +69,18 @@ func newRootCmd(version string) *cobra.Command {
 	pf.StringVarP(&g.Expand, "expand", "e", "", "Expand specific truncated fields (comma-separated)")
 	pf.BoolVarP(&g.Full, "full", "F", false, "Expand all truncated fields")
 	pf.BoolVarP(&g.Compact, "compact", "C", false, "Compact output (typed NDJSON: columns once, then row arrays)")
-	// --debug is wired via allGlobals → shared.GlobalFlags.Debug → ExecuteRun,
+	// --debug reaches ExecuteRun through shared.GlobalFlags.Debug,
 	// which logs the resolved connection (redacted) and each SQL statement to
 	// stderr before execution. Stdout stays clean NDJSON regardless.
 
 	// Register command groups
-	root.AddCommand(query.NewRunCommand(g.allGlobals, "Execute a SQL query (top-level alias for query run)"))
+	root.AddCommand(query.NewRunCommand(globals, "Execute a SQL query (top-level alias for query run)"))
 	registerUsageCommand(root)
-	query.Register(root, g.allGlobals)
-	schema.Register(root, g.schemaGlobals)
-	connection.Register(root, g.allGlobals)
-	clicredential.Register(root, g.allGlobals)
-	cliconfig.Register(root, g.allGlobals)
+	query.Register(root, globals)
+	schema.Register(root, globals)
+	connection.Register(root, globals)
+	clicredential.Register(root, globals)
+	cliconfig.Register(root, globals)
 
 	// csv is an agent-sql-only tabular format: valid on the commands that
 	// render rows (query group + top-level run alias), rejected with a

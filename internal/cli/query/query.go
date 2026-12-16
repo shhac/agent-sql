@@ -197,7 +197,7 @@ func registerExplain(parent *cobra.Command, globals func() *shared.GlobalFlags) 
 				if err != nil {
 					return err
 				}
-				output.PrintResult(g.Format, map[string]any{"plan": result.Rows}, true)
+				output.PrintResult(g.Format, map[string]any{"plan": result.Rows})
 				return nil
 			})
 		},
@@ -233,7 +233,7 @@ func registerCount(parent *cobra.Command, globals func() *shared.GlobalFlags) {
 					countVal = coerceCount(result.Rows[0]["count"])
 				}
 
-				output.PrintResult(g.Format, map[string]any{"table": args[0], "count": countVal}, true)
+				output.PrintResult(g.Format, map[string]any{"table": args[0], "count": countVal})
 				return nil
 			})
 		},

@@ -133,7 +133,7 @@ func registerAdd(parent *cobra.Command, globals func() *shared.GlobalFlags) {
 				"writePermission": write,
 				"storage":         storage,
 				"hint":            fmt.Sprintf("Use with: agent-sql connection add <alias> --driver <pg|cockroachdb|sqlite|duckdb|mysql|mariadb|snowflake|mssql> --credential %s", name),
-			}, true)
+			})
 			return nil
 		},
 	}
@@ -153,7 +153,7 @@ func registerRemove(parent *cobra.Command, globals func() *shared.GlobalFlags) {
 			if err := credential.Remove(args[0]); err != nil {
 				return err
 			}
-			output.PrintResult(globals().Format, map[string]any{"ok": true, "removed": args[0]}, true)
+			output.PrintResult(globals().Format, map[string]any{"ok": true, "removed": args[0]})
 			return nil
 		},
 	}
@@ -175,7 +175,7 @@ func registerList(parent *cobra.Command, globals func() *shared.GlobalFlags) {
 				}
 			}
 
-			output.PrintList(globals().Format, items, nil, true)
+			output.PrintList(globals().Format, items, nil)
 			return nil
 		},
 	}

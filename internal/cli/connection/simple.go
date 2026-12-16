@@ -17,7 +17,7 @@ func registerRemove(parent *cobra.Command, globals func() *shared.GlobalFlags) {
 			if err := config.RemoveConnection(args[0]); err != nil {
 				return err
 			}
-			output.PrintResult(globals().Format, map[string]any{"ok": true, "removed": args[0]}, true)
+			output.PrintResult(globals().Format, map[string]any{"ok": true, "removed": args[0]})
 			return nil
 		},
 	}
@@ -33,7 +33,7 @@ func registerSetDefault(parent *cobra.Command, globals func() *shared.GlobalFlag
 			if err := config.SetDefault(args[0]); err != nil {
 				return err
 			}
-			output.PrintResult(globals().Format, map[string]any{"ok": true, "default": args[0]}, true)
+			output.PrintResult(globals().Format, map[string]any{"ok": true, "default": args[0]})
 			return nil
 		},
 	}

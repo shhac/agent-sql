@@ -7,10 +7,11 @@ import (
 
 	"github.com/spf13/cobra"
 
+	libcli "github.com/shhac/lib-agent-cli/cli"
+
 	"github.com/shhac/agent-sql/internal/cli/shared"
 	"github.com/shhac/agent-sql/internal/driver"
 	"github.com/shhac/agent-sql/internal/output"
-	libcli "github.com/shhac/lib-agent-cli/cli"
 )
 
 const usageText = `SCHEMA COMMANDS
@@ -68,29 +69,21 @@ WORKFLOW
   5. schema search <pattern>     Find tables/columns by name
 `
 
-// SchemaGlobals holds the global flags relevant to schema commands.
-type SchemaGlobals struct {
-	Connection string
-	TimeoutMS  int
-	Format     string
-	Compact    bool
-}
-
 // printResult outputs a single schema resource (describe, search, dump)
 // honoring the resolved --format. When compact is true, the data is wrapped in
 // a typed NDJSON message using the provided schemaType (e.g. "describe").
-func printResult(data any, g SchemaGlobals, prune bool, schemaType string) {
+func printResult(data any, g *shared.GlobalFlags, schemaType string) {
 	if g.Compact {
 		printCompact(data, schemaType)
 		return
 	}
-	output.PrintResult(g.Format, data, prune)
+	output.PrintResult(g.Format, data)
 }
 
 // printList outputs list-shaped schema data (tables, indexes, constraints) in
 // the family list contract: NDJSON records by default, a {"data": [...]}
 // envelope for json/yaml. Compact keeps its wrapped one-line shape.
-func printList[T any](items []T, g SchemaGlobals, schemaType string) {
+func printList[T any](items []T, g *shared.GlobalFlags, schemaType string) {
 	if g.Compact {
 		printCompact(map[string]any{schemaType: items}, schemaType)
 		return
@@ -99,7 +92,7 @@ func printList[T any](items []T, g SchemaGlobals, schemaType string) {
 	for i, it := range items {
 		widened[i] = it
 	}
-	output.PrintList(g.Format, widened, nil, true)
+	output.PrintList(g.Format, widened, nil)
 }
 
 // printCompact writes a single typed NDJSON line for schema output, through
@@ -109,7 +102,7 @@ func printCompact(data any, schemaType string) {
 }
 
 // Register adds the schema command group to root.
-func Register(root *cobra.Command, globals func() SchemaGlobals) {
+func Register(root *cobra.Command, globals func() *shared.GlobalFlags) {
 	schema := &cobra.Command{
 		Use:   "schema",
 		Short: "Explore database schema",
@@ -128,7 +121,7 @@ func Register(root *cobra.Command, globals func() SchemaGlobals) {
 	root.AddCommand(schema)
 }
 
-func registerTables(parent *cobra.Command, globals func() SchemaGlobals) {
+func registerTables(parent *cobra.Command, globals func() *shared.GlobalFlags) {
 	var includeSystem bool
 
 	tables := &cobra.Command{
@@ -151,7 +144,7 @@ func registerTables(parent *cobra.Command, globals func() SchemaGlobals) {
 	parent.AddCommand(tables)
 }
 
-func registerDescribe(parent *cobra.Command, globals func() SchemaGlobals) {
+func registerDescribe(parent *cobra.Command, globals func() *shared.GlobalFlags) {
 	var detailed bool
 
 	describe := &cobra.Command{
@@ -182,7 +175,7 @@ func registerDescribe(parent *cobra.Command, globals func() SchemaGlobals) {
 					result["indexes"] = indexes
 				}
 
-				printResult(result, g, true, "describe")
+				printResult(result, g, "describe")
 				return nil
 			})
 		},
@@ -191,7 +184,7 @@ func registerDescribe(parent *cobra.Command, globals func() SchemaGlobals) {
 	parent.AddCommand(describe)
 }
 
-func registerIndexes(parent *cobra.Command, globals func() SchemaGlobals) {
+func registerIndexes(parent *cobra.Command, globals func() *shared.GlobalFlags) {
 	indexes := &cobra.Command{
 		Use:   "indexes [table]",
 		Short: "Show indexes for a table or all tables",
@@ -215,7 +208,7 @@ func registerIndexes(parent *cobra.Command, globals func() SchemaGlobals) {
 	parent.AddCommand(indexes)
 }
 
-func registerConstraints(parent *cobra.Command, globals func() SchemaGlobals) {
+func registerConstraints(parent *cobra.Command, globals func() *shared.GlobalFlags) {
 	var constraintType string
 
 	typeMap := map[string]driver.ConstraintType{
@@ -270,7 +263,7 @@ func registerConstraints(parent *cobra.Command, globals func() SchemaGlobals) {
 	parent.AddCommand(constraints)
 }
 
-func registerSearch(parent *cobra.Command, globals func() SchemaGlobals) {
+func registerSearch(parent *cobra.Command, globals func() *shared.GlobalFlags) {
 	search := &cobra.Command{
 		Use:   "search <pattern>",
 		Short: "Search table and column names by pattern",
@@ -282,7 +275,7 @@ func registerSearch(parent *cobra.Command, globals func() SchemaGlobals) {
 				if err != nil {
 					return err
 				}
-				printResult(result, g, true, "search")
+				printResult(result, g, "search")
 				return nil
 			})
 		},

@@ -13,6 +13,8 @@ import (
 	_ "modernc.org/sqlite"
 
 	agentout "github.com/shhac/lib-agent-output"
+
+	"github.com/shhac/agent-sql/internal/cli/shared"
 )
 
 func seedSqlite(t *testing.T) string {
@@ -40,8 +42,8 @@ func testRoot(t *testing.T, dbPath string) *cobra.Command {
 		SilenceErrors: true,
 		SilenceUsage:  true,
 	}
-	Register(root, func() SchemaGlobals {
-		return SchemaGlobals{Connection: dbPath}
+	Register(root, func() *shared.GlobalFlags {
+		return &shared.GlobalFlags{Connection: dbPath}
 	})
 	return root
 }

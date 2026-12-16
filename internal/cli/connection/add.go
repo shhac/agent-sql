@@ -65,7 +65,7 @@ func registerAdd(parent *cobra.Command, globals func() *shared.GlobalFlags) {
 			receipt := conn.AsReceipt(alias, setDefault)
 			receipt["ok"] = true
 			receipt["hint"] = "Test with: agent-sql connection test"
-			output.PrintResult(globals().Format, receipt, true)
+			output.PrintResult(globals().Format, receipt)
 			return nil
 		},
 	}

@@ -36,7 +36,7 @@ func registerTest(parent *cobra.Command, globals func() *shared.GlobalFlags) {
 					"ok":         true,
 					"connection": cmp.Or(alias, "default"),
 					"rows":       result.Rows,
-				}, true)
+				})
 				return nil
 			})
 		},
