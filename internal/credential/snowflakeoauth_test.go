@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	stderrors "errors"
+	"net/url"
 	"os"
 	"strings"
 	"testing"
@@ -106,8 +107,10 @@ func TestSnowflakeLoginKeepsASessionAndNoSecret(t *testing.T) {
 	if query.Get("client_id") != "LOCAL_APPLICATION" || query.Get("scope") != "refresh_token session:role:ANALYST" {
 		t.Errorf("authorize request: client_id=%q scope=%q", query.Get("client_id"), query.Get("scope"))
 	}
-	if !strings.HasPrefix(query.Get("redirect_uri"), "http://127.0.0.1:") {
-		t.Errorf("redirect_uri = %q, want the loopback address Snowflake requires", query.Get("redirect_uri"))
+	redirect, err := url.Parse(query.Get("redirect_uri"))
+	if err != nil || redirect.Scheme != "http" || redirect.Hostname() != "127.0.0.1" || redirect.Port() == "" ||
+		strings.Trim(redirect.Path, "/") != "" {
+		t.Errorf("redirect_uri = %q, want http://127.0.0.1:<port>/ and no path: Snowflake refuses anything else", query.Get("redirect_uri"))
 	}
 
 	var stored oauthclient.Session

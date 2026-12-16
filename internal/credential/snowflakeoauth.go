@@ -105,7 +105,7 @@ func Login(ctx context.Context, name string, prompt LoginPrompt) (expiresAt time
 		return time.Time{}, sessionStoreError(name, err)
 	}
 
-	callback, err := oauthclient.Listen(oauthclient.LoopbackConfig{AppName: "agent-sql"})
+	callback, err := oauthclient.Listen(loopback)
 	if err != nil {
 		return time.Time{}, errors.Wrap(err, errors.FixableByRetry)
 	}
@@ -140,6 +140,12 @@ func Login(ctx context.Context, name string, prompt LoginPrompt) (expiresAt time
 	}
 	return token.ExpiresAt, nil
 }
+
+// loopback is where the browser is sent back to. Snowflake's built-in client
+// accepts http://127.0.0.1 on any port and nothing else: a path, or
+// "localhost", is refused as a redirect URI mismatch (checked against a live
+// account; its documentation suggests a path is allowed).
+var loopback = oauthclient.LoopbackConfig{Host: "127.0.0.1", Path: "/", AppName: "agent-sql"}
 
 var (
 	openBrowser = oauthclient.OpenBrowser
