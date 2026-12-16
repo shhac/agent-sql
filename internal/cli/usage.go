@@ -35,6 +35,8 @@ NAMED CONNECTIONS (human-only setup):
 
 COMMANDS:
   credential add|remove|list                           Manage stored credentials (set up first)
+  credential add <alias> --kind snowflake-oauth --account <a>   Snowflake browser login, no stored secret
+  credential login|logout <alias>                      Human-only: log in / forget the session
   connection add|remove|update|list|test|set-default   Manage SQL connections
   config get <key>... [multi: 1..N keys, NDJSON default, @unresolved for unknown keys]
   config set|reset|list-keys                           Persistent settings

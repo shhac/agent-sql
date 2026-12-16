@@ -9,6 +9,7 @@ import (
 
 	"github.com/shhac/agent-sql/internal/cli/shared"
 	"github.com/shhac/agent-sql/internal/credential"
+	"github.com/shhac/agent-sql/internal/errors"
 	"github.com/shhac/agent-sql/internal/output"
 )
 
@@ -16,7 +17,7 @@ const usageText = `credential — Manage stored credentials for SQL database aut
 
 COMMANDS:
   credential add <name> [--username <user>] [--password <pass>] [--write] [--form]
-    Store a named credential. Overwrites if name already exists.
+    Store a named credential (kind "password", the default). Overwrites if name already exists.
     SQLite credentials may omit username/password (only writePermission matters).
     Snowflake uses a PAT (Personal Access Token) as the password.
     --write grants permission for INSERT/UPDATE/DELETE/DDL operations.
@@ -26,12 +27,28 @@ COMMANDS:
            stdout. Requires a graphical desktop session; fails cleanly
            with fixable_by="human" if no GUI is available (SSH, headless).
 
+  credential add <name> --kind snowflake-oauth --account <account> [--role <role>] [--write]
+    A credential that holds no secret: a person logs in to Snowflake with
+    their browser (company single sign-on included) and agent-sql keeps the
+    session. --account is the one account it may be used with. --role limits
+    the login to that role; without it the user's default role applies.
+
+  credential login <name>
+    HUMAN ONLY. Opens a browser to log in for a snowflake-oauth credential
+    and waits up to 5 minutes. The session is kept in the OS keychain and
+    refreshed automatically; queries never prompt. Requires an OS keychain.
+
+  credential logout <name>
+    Forget the session kept for a snowflake-oauth credential.
+
   credential remove <name>
-    Remove a stored credential.
+    Remove a stored credential (and its login session, if any).
 
   credential list
     List all stored credentials (passwords always masked).
-    Shows writePermission for each credential.
+    Shows writePermission for each credential. A snowflake-oauth credential
+    shows kind, account, role and session ("logged in", "logged out" or
+    "unavailable") instead of a username and password.
 
 WORKFLOW:
   1. Store credential:   agent-sql credential add acme --username deploy --password secret --write
@@ -54,9 +71,20 @@ SQLITE NOTE:
     agent-sql connection add mydb --driver sqlite --path ./data.db --credential local-write
 
 SNOWFLAKE NOTE:
-  Snowflake authenticates via PAT (Personal Access Token) stored as the password.
-  No --username needed — Snowflake identifies the user from the token.
-    agent-sql credential add sf-cred --password <PAT>
+  Two ways to authenticate. Prefer the login when a person is at the machine:
+  nothing long-lived is stored.
+
+  Browser login (no stored secret):
+    agent-sql credential add sf-me --kind snowflake-oauth --account myorg-myaccount
+    agent-sql credential login sf-me        # a person runs this, once
+    agent-sql connection add sf-prod --driver snowflake --account myorg-myaccount --database MYDB --credential sf-me
+  When the session has ended, queries fail with fixable_by "human" and the
+  hint "agent-sql credential login <name>". An agent cannot do that step.
+  It uses Snowflake's built-in OAuth client for local applications; an
+  account that does not have it yet shows an error page instead of a login.
+
+  PAT (Personal Access Token) stored as the password; no --username needed:
+    agent-sql credential add sf-cred --form
     agent-sql connection add sf-prod --driver snowflake --account myorg-myaccount --database MYDB --credential sf-cred
 
 KEYCHAIN:
@@ -81,6 +109,8 @@ func Register(root *cobra.Command, globals func() *shared.GlobalFlags) {
 	libcli.HandleUnknownCommand(cred, "run 'agent-sql credential usage' to see the available commands")
 
 	registerAdd(cred, globals)
+	registerLogin(cred, globals)
+	registerLogout(cred, globals)
 	registerRemove(cred, globals)
 	registerList(cred, globals)
 
@@ -91,8 +121,11 @@ func Register(root *cobra.Command, globals func() *shared.GlobalFlags) {
 
 func registerAdd(parent *cobra.Command, globals func() *shared.GlobalFlags) {
 	var (
+		kind     string
 		username string
 		password string
+		account  string
+		role     string
 		write    bool
 		form     bool
 	)
@@ -103,6 +136,21 @@ func registerAdd(parent *cobra.Command, globals func() *shared.GlobalFlags) {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			name := args[0]
+			if kind == credential.KindSnowflakeOAuth {
+				return addSnowflakeLogin(globals().Format, name, loginFlags{
+					account: account, role: role, write: write,
+					secretGiven: username != "" || password != "" || form,
+				})
+			}
+			if kind != "" && kind != "password" {
+				return errors.New(
+					fmt.Sprintf("Unknown credential kind %q. Valid: password, %s.", kind, credential.KindSnowflakeOAuth),
+					errors.FixableByAgent,
+				)
+			}
+			if account != "" || role != "" {
+				return errors.New("--account and --role belong to --kind "+credential.KindSnowflakeOAuth+".", errors.FixableByAgent)
+			}
 
 			if form {
 				filledUser, filledPass, err := promptMissingViaDialog(cmd.Context(), name, username, password)
@@ -137,8 +185,11 @@ func registerAdd(parent *cobra.Command, globals func() *shared.GlobalFlags) {
 			return nil
 		},
 	}
+	add.Flags().StringVar(&kind, "kind", "", "Credential kind: password (default) or snowflake-oauth (browser login, no stored secret)")
 	add.Flags().StringVar(&username, "username", "", "Database username")
 	add.Flags().StringVar(&password, "password", "", "Database password")
+	add.Flags().StringVar(&account, "account", "", "Snowflake account the login is for (snowflake-oauth)")
+	add.Flags().StringVar(&role, "role", "", "Snowflake role to limit the login to (snowflake-oauth; default: the user's default role)")
 	add.Flags().BoolVar(&write, "write", false, "Allow write operations")
 	add.Flags().BoolVar(&form, "form", false, "Prompt for missing secrets via a native OS dialog (LLM never sees the input)")
 	parent.AddCommand(add)
@@ -191,6 +242,9 @@ func listItem(name string) (map[string]any, bool) {
 		return nil, false
 	}
 	item := map[string]any{"name": name, "writePermission": summary.WritePermission}
+	if summary.Kind != credential.KindPassword {
+		return loginListItem(item, name, summary.Kind), true
+	}
 	cred, err := credential.Get(name)
 	if err != nil {
 		item["unavailable"] = err.Error()

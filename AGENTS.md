@@ -20,7 +20,7 @@ Design docs live in `design-docs/` (gitignored, local-only). If present:
 - **modernc.org/sqlite** — pure Go SQLite driver (no CGo)
 - **go-mssqldb** — native MSSQL driver (pure Go, SQL auth only — no Azure SDK)
 - **DuckDB** — subprocess driver, spawns `duckdb` CLI with NDJSON output (requires CLI installed separately)
-- **Snowflake** — HTTP REST API v2 with PAT authentication (lightweight, no gosnowflake)
+- **Snowflake** — HTTP REST API v2 (lightweight, no gosnowflake), signed per request with a PAT or with the access token of a browser login (`snowflake.Auth`)
 - **ncruces/zenity** — pure-Go cross-platform native dialog library (Win32, osascript, zenity/kdialog) for `credential add --form`
 
 ## Key design decisions
@@ -76,7 +76,7 @@ internal/
                               #   parse.go         — parsedConnString, parseGenericURL,
                               #                       parseSnowflakeURL, rejectEmbeddedCreds,
                               #                       parseOptionFlags
-    credential/               # credential add/remove/list/usage
+    credential/               # credential add/login/logout/remove/list/usage
     config/                   # config get/set/reset/list-keys/usage
   driver/
     driver.go                 # Connection interface, QueryResult, schema types
@@ -119,6 +119,8 @@ internal/
   credential/                 # Credential storage: indexEntry (credentials.json),
                               # keychainSecret (one keychain item per credential),
                               # Credential (resolved). OS keychain, file fallback.
+                              # snowflakeoauth.go: the snowflake-oauth kind — a
+                              # browser login whose session is keychain-only.
   output/                     # ResultWriter interface; NDJSON/JSON/YAML/CSV formatters
                               # (routed through lib-agent-output's funnel: colour,
                               # HTML-escaping off); PrintResult/PrintList (family
@@ -138,6 +140,7 @@ internal/
 - **Persisted format defaults are boundary-owned**: the root ConfigDefaults hook backfills g.Format before --format validation — `query.format` (may be csv) applies to the csv-capable command class via `libcli.FormatAllowed`, `defaults.format` (universal formats only) elsewhere; flag beats both. The output layer resolves the post-boundary flag purely and never reads the config store.
 - **Family output contract**: pagination is snake_case (`{"@pagination": {"has_more", "row_count", "hint"}}`); lists (schema tables/indexes/constraints, connection/credential list, config list-keys) emit NDJSON records by default and a `{"data": [...]}` envelope for json/yaml (`output.PrintList` → `WriteList`); receipts/single resources are one JSON line by default (`output.PrintResult`); stderr advisories are structured `{"notice", "hint"}` lines (`output.Notice`). `--color auto|always|never` colorizes via lib-agent-output; csv (query commands) and sql (schema dump) are domain formats opted in per command via `libcli.AllowFormats`.
 - **Hard-exit on errors**: every CLI command's RunE returns non-nil on failure (with cobra's `SilenceErrors: true` on root, this propagates as a non-zero exit code without double-printing). Shell `&&` chains reflect actual outcomes.
+- **Snowflake browser login** (`internal/credential/snowflakeoauth.go`): a `snowflake-oauth` credential holds an account and optional role, never a secret. `credential login` runs auth code + PKCE against Snowflake's built-in local-application client (`client_id=LOCAL_APPLICATION`, loopback redirect) and keeps the session through `lib-agent-oauth-client`'s `TokenSource` in a keychain service of its own (`app.paulie.agent-sql.session`). The library knows only OAuth; everything Snowflake-specific (endpoints, client id, scopes) lives here. Rules: the session is keychain-or-nothing (no plaintext fallback); the credential is bound to its account (`resolve.loginAuth` refuses another account or driver, and a stored session whose issuer is not that account's origin is refused); `Store` and `Remove` delete the session; the driver gets a token *function* and calls it on every request, polls included, because access tokens last ten minutes; a query never opens a browser — it fails `fixable_by: human` with the `credential login` hint. `snowflake.Origin` validates the account before any URL is built from it. Tests swap the keychain, provider and browser with `credential.UseLoginSeams`.
 - **Connection resolution**: `-c` accepts aliases, file paths (`.db`, `.duckdb`), or URLs (postgres://, cockroachdb://, mysql://, mariadb://, duckdb://, snowflake://, mssql://, sqlserver://). Chain: `-c` flag > `AGENT_SQL_CONNECTION` env > config default.
 - **Connection options**: per-driver knobs (sslmode, parseTime, encrypt, _journal_mode, query_tag, …) flow from URL query strings or repeated `--option k=v` flags into `Connection.Options`, then through to the driver lib via its native option-handling (pgx URL, gomysql.ParseDSN, sqlite URI, go-mssqldb URL, snowflake session params, duckdb SET prelude). Pass-through: the underlying driver lib is the source of truth for valid keys.
 - **Embedded credentials**: stored connection URLs reject `user:pass@` at add/update time (config is plaintext on disk). Ad-hoc `-c <url>` preserves embedded creds because they're per-process and never written.

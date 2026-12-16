@@ -4,6 +4,7 @@
 package credential
 
 import (
+	"context"
 	"encoding/json"
 	stderrors "errors"
 	"fmt"
@@ -17,17 +18,37 @@ import (
 )
 
 // Credential is a resolved credential: the real username and password,
-// wherever they were stored.
+// wherever they were stored — or, for a kind that logs a person in, what the
+// login is for. Such a credential has no secret of its own; its session is
+// kept apart (see snowflakeoauth.go).
 type Credential struct {
+	Kind            string
 	Username        string
 	Password        string
 	WritePermission bool
+	// Account and Role are set for KindSnowflakeOAuth: the one Snowflake
+	// account the login is for, and the role its tokens are limited to.
+	Account string
+	Role    string
 }
+
+// The kinds of credential. A stored entry with no kind is a password.
+const (
+	KindPassword       = ""
+	KindSnowflakeOAuth = "snowflake-oauth"
+)
+
+// LogsIn reports whether the credential is a login rather than a stored
+// secret.
+func (c Credential) LogsIn() bool { return c.Kind == KindSnowflakeOAuth }
 
 // Storage names where a credential's secret lives.
 const (
 	StorageKeychain = "keychain"
 	StorageFile     = "file"
+	// StorageNone: the credential holds no secret. Its login session, once
+	// there is one, is in the keychain and nowhere else.
+	StorageNone = "none"
 )
 
 // keychainSentinel stands in the index for a value held in the OS keychain.
@@ -39,10 +60,17 @@ const keychainSentinel = "__KEYCHAIN__"
 // sentinels say the same thing twice; both are written because that is the
 // format existing files use, and KeychainManaged is the one that is read.
 type indexEntry struct {
+	Kind            string `json:"kind,omitempty"`
 	Username        string `json:"username,omitempty"`
 	Password        string `json:"password,omitempty"`
 	WritePermission bool   `json:"writePermission"`
 	KeychainManaged bool   `json:"keychainManaged,omitempty"`
+	Account         string `json:"account,omitempty"`
+	Role            string `json:"role,omitempty"`
+}
+
+func loginEntry(cred Credential) indexEntry {
+	return indexEntry{Kind: cred.Kind, Account: cred.Account, Role: cred.Role, WritePermission: cred.WritePermission}
 }
 
 func plaintextEntry(cred Credential) indexEntry {
@@ -132,6 +160,11 @@ func Get(name string) (*Credential, error) {
 	if !ok {
 		return nil, nil
 	}
+	if entry.Kind != KindPassword {
+		return &Credential{
+			Kind: entry.Kind, Account: entry.Account, Role: entry.Role, WritePermission: entry.WritePermission,
+		}, nil
+	}
 	if !entry.KeychainManaged {
 		return &Credential{Username: entry.Username, Password: entry.Password, WritePermission: entry.WritePermission}, nil
 	}
@@ -145,6 +178,7 @@ func Get(name string) (*Credential, error) {
 // Summary describes a credential without resolving its secret.
 type Summary struct {
 	Name            string
+	Kind            string
 	WritePermission bool
 	Storage         string
 }
@@ -163,16 +197,24 @@ func Describe(name string) (Summary, bool) {
 		return Summary{}, false
 	}
 	storage := StorageFile
-	if entry.KeychainManaged {
+	switch {
+	case entry.Kind != KindPassword:
+		storage = StorageNone
+	case entry.KeychainManaged:
 		storage = StorageKeychain
 	}
-	return Summary{Name: name, WritePermission: entry.WritePermission, Storage: storage}, true
+	return Summary{Name: name, Kind: entry.Kind, WritePermission: entry.WritePermission, Storage: storage}, true
 }
 
 // Store saves a credential and reports where its secret went: the OS keychain
 // when there is one, credentials.json otherwise. A locked keychain is refused
 // rather than treated as absent, which would quietly move a secret to disk.
 func Store(name string, cred Credential) (storage string, err error) {
+	// Whatever was logged in under this name was logged in for the credential
+	// being replaced: another account, another role, or none at all.
+	if err := forgetSession(context.Background(), name); err != nil {
+		return "", err
+	}
 	entry, storage, err := placeSecret(name, cred)
 	if err != nil {
 		return "", err
@@ -192,6 +234,14 @@ func Store(name string, cred Credential) (storage string, err error) {
 }
 
 func placeSecret(name string, cred Credential) (indexEntry, string, error) {
+	if cred.LogsIn() {
+		// A password stored under this name before would otherwise stay in
+		// the keychain with nothing pointing at it.
+		if err := deleteKeychain(name); err != nil {
+			return indexEntry{}, "", err
+		}
+		return loginEntry(cred), StorageNone, nil
+	}
 	switch keychain.Status() {
 	case keyring.Locked:
 		return indexEntry{}, "", lockedError(name, "stored")
@@ -220,6 +270,9 @@ func Remove(name string) error {
 			if err := deleteKeychain(name); err != nil {
 				return err
 			}
+		}
+		if err := forgetSession(context.Background(), name); err != nil {
+			return err
 		}
 		delete(entries, name)
 		return nil
@@ -264,7 +317,9 @@ func readKeychain(name string) (keychainSecret, error) {
 }
 
 func writeKeychain(name string, cred Credential) error {
-	data, err := json.Marshal(keychainSecret(cred))
+	data, err := json.Marshal(keychainSecret{
+		Username: cred.Username, Password: cred.Password, WritePermission: cred.WritePermission,
+	})
 	if err != nil {
 		return err
 	}

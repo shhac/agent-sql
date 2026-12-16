@@ -108,9 +108,17 @@ agent-sql connection add prod 'postgres://h/d?sslmode=require' --credential pg-c
 agent-sql connection add staging mysql://h/d --option parseTime=true --credential mysql-cred
 agent-sql connection add local ./data.db --option _journal_mode=wal
 
-# Snowflake — PAT as password, account can look like orgname-accountname or account.region
-agent-sql credential add sf-cred --password <pat_secret>
+# Snowflake — browser login (company SSO included), nothing long-lived stored.
+# Account can look like orgname-accountname or account.region
+agent-sql credential add sf-me --kind snowflake-oauth --account myorg-myaccount
+agent-sql credential login sf-me     # a person runs this once; the session is kept in the OS keychain
 agent-sql connection add sf-prod \
+  "snowflake://myorg-myaccount/MY_DB/PUBLIC?warehouse=COMPUTE_WH&role=MY_ROLE" \
+  --credential sf-me
+
+# Snowflake — or a PAT as the password
+agent-sql credential add sf-cred --form
+agent-sql connection add sf-prod-pat \
   "snowflake://myorg-myaccount/MY_DB/PUBLIC?warehouse=COMPUTE_WH&role=MY_ROLE" \
   --credential sf-cred
 
@@ -125,6 +133,16 @@ agent-sql connection test
 Flags (`--driver`, `--host`, `--port`, etc.) still work for explicit setup and override anything parsed from the connection string.
 
 `connection add` and `connection update` reject URLs with embedded credentials (e.g. `postgres://user:pass@host/db`) — the config file is plaintext on disk, so secrets must live in the OS keychain via `credential add` and be referenced by `--credential <name>`.
+
+### Snowflake browser login
+
+A `snowflake-oauth` credential holds no secret. `credential login` opens a browser on Snowflake's own login page (so single sign-on through Okta, Entra, JumpCloud and the like just works), and agent-sql keeps the resulting session in the OS keychain: a ten-minute access token it refreshes by itself. Queries never prompt. When the session can no longer be refreshed they fail with `fixable_by: "human"` and the hint `agent-sql credential login <name>`.
+
+- It uses Snowflake's built-in OAuth client for local applications (`SNOWFLAKE$LOCAL_APPLICATION`): no app registration, no client secret, no identity-provider configuration. Snowflake is rolling it out; an account without it shows an error page instead of a login.
+- The credential is bound to the `--account` it was added with and refuses any other connection.
+- `--role` limits the login to one role (`session:role:<ROLE>`); without it the user's default role applies.
+- A host with no OS keychain cannot use it: a refresh token is never written to a file. Use a PAT there.
+- `credential logout <name>` forgets the session; `credential list` shows `session: "logged in" | "logged out" | "unavailable"`.
 
 ### Secure credential entry (LLM-safe)
 

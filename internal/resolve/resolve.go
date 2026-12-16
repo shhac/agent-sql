@@ -120,7 +120,7 @@ func resolveFromConfig(ctx context.Context, alias string, write bool) (driver.Co
 			return nil, err
 		}
 	}
-	creds, err := authFor(d, cred)
+	creds, err := authFor(d, &conn, cred)
 	if err != nil {
 		return nil, err
 	}

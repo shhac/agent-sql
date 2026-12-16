@@ -38,8 +38,11 @@ Run `agent-sql <command> usage` for detailed per-command docs.
 
 - `agent-sql credential add <name> --username <u> --password <p> [--write]` — store a credential with values from flags. Use this when secrets are already in the user's shell (e.g. environment variables) and not pasted into chat.
 - `agent-sql credential add <name> [--username <u>] [--write] --form` — opt-in flag that pops a native OS dialog (macOS osascript, Linux zenity/kdialog, Windows Win32) so the user types secrets directly into the operating system. The LLM driving the CLI never sees the secret value — only a redacted JSON receipt is emitted on stdout. Fails cleanly with `fixable_by="human"` if the host is headless or SSH'd.
-- `agent-sql credential remove <name>` — delete a stored credential.
-- `agent-sql credential list` — list stored credential names (passwords always masked). A credential whose secret cannot be read right now (keychain locked, or the item is gone) carries `unavailable` with the reason; re-add it with `credential add <name> --form`.
+- `agent-sql credential add <name> --kind snowflake-oauth --account <account> [--role <role>] [--write]` — a credential with no secret: a person logs in to Snowflake with their browser (company single sign-on included). Bound to that one account; `--role` limits the login to a role. Receipt has `"storage":"none"`.
+- `agent-sql credential login <name>` — (human-only) opens a browser for a `snowflake-oauth` credential and waits up to 5 minutes; the session goes to the OS keychain (required) and is refreshed automatically. Run again when a query fails with the hint `agent-sql credential login <name>`.
+- `agent-sql credential logout <name>` — forget that session.
+- `agent-sql credential remove <name>` — delete a stored credential, and its login session if it has one.
+- `agent-sql credential list` — list stored credential names (passwords always masked). A credential whose secret cannot be read right now (keychain locked, or the item is gone) carries `unavailable` with the reason; re-add it with `credential add <name> --form`. A `snowflake-oauth` credential is listed with `kind`, `account`, `role` (when set), `session` (`logged in` / `logged out` / `unavailable`) and `access_token_expires`, and no username or password.
 
 ## Usage
 

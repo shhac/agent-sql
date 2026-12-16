@@ -30,6 +30,12 @@ A command that passes its deadline (`--timeout`, else `query.timeout`, else 30s)
 }
 ```
 
+A Snowflake connection whose credential is a browser login reports an ended or missing session as:
+
+```json
+{"error":"Credential \"sf-me\" is not logged in to Snowflake: its login has expired.","fixable_by":"human","hint":"A person must run: agent-sql credential login sf-me"}
+```
+
 The `fixable_by` field classifies errors:
 - `"agent"` — the LLM can fix this (typo in table name, wrong syntax). Error includes valid alternatives.
 - `"human"` — requires human action (permission change, credential setup). Do not retry.

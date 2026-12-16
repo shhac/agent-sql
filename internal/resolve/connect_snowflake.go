@@ -31,13 +31,17 @@ func connectSnowflakeURL(_ context.Context, _ driver.Driver, connStr string) (dr
 	})
 }
 
-// connectSnowflakeStored connects to a stored snowflake connection. The
-// PAT is stored as the credential password.
+// connectSnowflakeStored connects to a stored snowflake connection, signing
+// requests with the credential's PAT or with the access token of its login.
 func connectSnowflakeStored(_ context.Context, conn *config.Connection, creds auth, readonly bool) (driver.Connection, error) {
+	signing := snowflake.StaticToken(creds.Secret, snowflake.TokenTypePAT)
+	if creds.Token != nil {
+		signing = snowflake.Auth{Token: creds.Token, Type: snowflake.TokenTypeOAuth}
+	}
 	return snowflake.Connect(snowflake.Opts{
 		Account: conn.Account, Database: conn.Database, Schema: conn.Schema,
 		Warehouse: conn.Warehouse, Role: conn.Role,
-		Token: creds.Secret, Readonly: readonly,
+		Auth: signing, Readonly: readonly,
 		Options: conn.Options,
 	})
 }

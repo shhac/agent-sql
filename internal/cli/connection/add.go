@@ -6,6 +6,7 @@ import (
 	"github.com/shhac/agent-sql/internal/cli/shared"
 	"github.com/shhac/agent-sql/internal/config"
 	"github.com/shhac/agent-sql/internal/output"
+	"github.com/shhac/agent-sql/internal/resolve"
 )
 
 func registerAdd(parent *cobra.Command, globals func() *shared.GlobalFlags) {
@@ -51,6 +52,9 @@ func registerAdd(parent *cobra.Command, globals func() *shared.GlobalFlags) {
 			}
 
 			if err := validateCredentialRef(credName); err != nil {
+				return err
+			}
+			if err := resolve.CheckCredential(&conn); err != nil {
 				return err
 			}
 

@@ -8,6 +8,7 @@ import (
 	"github.com/shhac/agent-sql/internal/cli/shared"
 	"github.com/shhac/agent-sql/internal/config"
 	"github.com/shhac/agent-sql/internal/output"
+	"github.com/shhac/agent-sql/internal/resolve"
 )
 
 // updateFlagNames are the cobra flag names whose `Changed` status the
@@ -66,6 +67,10 @@ func registerUpdate(parent *cobra.Command, globals func() *shared.GlobalFlags) {
 			}
 			for _, w := range warnings {
 				output.Notice(w, "")
+			}
+
+			if err := resolve.CheckCredential(existing); err != nil {
+				return err
 			}
 
 			if err := config.StoreConnection(alias, *existing); err != nil {

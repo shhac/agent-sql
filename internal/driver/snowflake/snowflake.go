@@ -1,5 +1,6 @@
 // Package snowflake implements the Snowflake driver using the SQL REST API v2.
-// Uses net/http (no external dependencies) with PAT (Personal Access Token) auth.
+// Uses net/http (no external dependencies); requests carry a PAT or an OAuth
+// access token (see Auth).
 package snowflake
 
 import (
@@ -18,7 +19,8 @@ type Opts struct {
 	Schema    string
 	Warehouse string
 	Role      string
-	Token     string // PAT secret
+	Token     string // PAT secret; ignored when Auth is set
+	Auth      Auth   // how requests are signed; defaults to Token as a PAT
 	Readonly  bool
 	BaseURL   string // override API base URL (for testing with mock servers)
 	// Options are session parameters threaded into every statement's
@@ -34,13 +36,21 @@ func Connect(opts Opts) (driver.Connection, error) {
 	if opts.Account == "" {
 		return nil, errors.New("Snowflake account is required", errors.FixableByHuman)
 	}
-	if opts.Token == "" {
-		return nil, errors.New("Snowflake PAT token is required", errors.FixableByHuman)
+	auth := opts.Auth
+	if auth.Token == nil {
+		if opts.Token == "" {
+			return nil, errors.New("Snowflake PAT token is required", errors.FixableByHuman)
+		}
+		auth = StaticToken(opts.Token, TokenTypePAT)
 	}
 
 	baseURL := opts.BaseURL
 	if baseURL == "" {
-		baseURL = "https://" + opts.Account + ".snowflakecomputing.com"
+		origin, err := Origin(opts.Account)
+		if err != nil {
+			return nil, err
+		}
+		baseURL = origin
 	}
 	defaultSchema := opts.Schema
 	if defaultSchema == "" {
@@ -49,7 +59,7 @@ func Connect(opts Opts) (driver.Connection, error) {
 
 	return &snowflakeConn{
 		baseURL:       baseURL,
-		token:         opts.Token,
+		auth:          auth,
 		database:      opts.Database,
 		schema:        opts.Schema,
 		warehouse:     opts.Warehouse,
@@ -63,7 +73,7 @@ func Connect(opts Opts) (driver.Connection, error) {
 
 type snowflakeConn struct {
 	baseURL       string
-	token         string
+	auth          Auth
 	database      string
 	schema        string
 	warehouse     string

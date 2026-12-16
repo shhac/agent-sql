@@ -100,7 +100,7 @@ func TestStoredConnectionRequiresItsDriversCredential(t *testing.T) {
 		{"pg with no credential", config.Connection{Driver: "pg", Host: "h"}, nil, "PostgreSQL requires a credential."},
 		{"pg with no password", config.Connection{Driver: "pg", Host: "h"}, &credential.Credential{Username: "u"}, "PostgreSQL requires a credential."},
 		{"mssql with no username", config.Connection{Driver: "mssql", Host: "h"}, &credential.Credential{Password: "p"}, "MSSQL requires a credential."},
-		{"snowflake with no token", config.Connection{Driver: "snowflake", Account: "a"}, &credential.Credential{Username: "u"}, "Snowflake requires a PAT credential."},
+		{"snowflake with no token", config.Connection{Driver: "snowflake", Account: "a"}, &credential.Credential{Username: "u"}, "Snowflake requires a PAT or snowflake-oauth credential."},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -181,4 +181,51 @@ func TestEveryDriverHasAConnectorAndARegistryEntry(t *testing.T) {
 	if len(connectors) != len(driver.AllDrivers) {
 		t.Errorf("connectors has %d rows for %d drivers", len(connectors), len(driver.AllDrivers))
 	}
+}
+
+// A credential that logs a person in to Snowflake is no use to another
+// driver, and its tokens go only to the account it was added for.
+func TestSnowflakeLoginCredentialIsHeldToItsDriverAndAccount(t *testing.T) {
+	login := credential.Credential{Kind: credential.KindSnowflakeOAuth, Account: "myorg-acct"}
+	tests := []struct {
+		name     string
+		conn     config.Connection
+		wantText string
+	}{
+		{"another driver", config.Connection{Driver: "pg", Host: "h"}, "cannot authenticate a PostgreSQL connection"},
+		{"another account", config.Connection{Driver: "snowflake", Account: "someone-else"}, `not "someone-else"`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			testutil.IsolateConfig(t)
+			storeCredential(t, "c", login)
+			tt.conn.Credential = "c"
+			storeConnection(t, "db", tt.conn)
+
+			_, err := Resolve(context.Background(), Opts{Connection: "db"})
+			var qerr *errors.QueryError
+			if !errors.As(err, &qerr) || qerr.FixableBy != errors.FixableByHuman {
+				t.Fatalf("err = %v, want a human-fixable error", err)
+			}
+			if !strings.Contains(err.Error(), tt.wantText) {
+				t.Errorf("err = %q, want it to mention %q", err, tt.wantText)
+			}
+		})
+	}
+
+	t.Run("its own account, not logged in", func(t *testing.T) {
+		testutil.IsolateConfig(t)
+		storeCredential(t, "c", login)
+		storeConnection(t, "db", config.Connection{Driver: "snowflake", Account: "MYORG-ACCT", Credential: "c"})
+
+		conn, err := Resolve(context.Background(), Opts{Connection: "db"})
+		if err != nil {
+			t.Fatalf("Resolve: %v (connecting makes no request, so a missing login surfaces on the first query)", err)
+		}
+		_, err = conn.Query(context.Background(), "SELECT 1", driver.QueryOpts{})
+		var qerr *errors.QueryError
+		if !errors.As(err, &qerr) || qerr.FixableBy != errors.FixableByHuman {
+			t.Fatalf("err = %v, want a human-fixable error", err)
+		}
+	})
 }

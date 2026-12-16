@@ -511,7 +511,7 @@ func TestExecuteStatementMergesOptions(t *testing.T) {
 
 	conn := &snowflakeConn{
 		baseURL: server.URL,
-		token:   "tok",
+		auth:    StaticToken("tok", TokenTypePAT),
 		options: map[string]string{"QUERY_TAG": "agent-sql", "TIMEZONE": "UTC"},
 		client:  server.Client(),
 	}
@@ -549,7 +549,7 @@ func TestExecuteStatementOptionsCannotOverrideSafety(t *testing.T) {
 
 	conn := &snowflakeConn{
 		baseURL: server.URL,
-		token:   "tok",
+		auth:    StaticToken("tok", TokenTypePAT),
 		options: map[string]string{"MULTI_STATEMENT_COUNT": "5"},
 		client:  server.Client(),
 	}
@@ -608,7 +608,7 @@ func TestQueryWithMockServer(t *testing.T) {
 
 	conn := &snowflakeConn{
 		baseURL:       server.URL,
-		token:         "test-token",
+		auth:          StaticToken("test-token", TokenTypePAT),
 		database:      "TESTDB",
 		schema:        "PUBLIC",
 		defaultSchema: "PUBLIC",
@@ -638,7 +638,7 @@ func TestQueryWithMockServer(t *testing.T) {
 func TestQueryReadonlyBlocksWrite(t *testing.T) {
 	conn := &snowflakeConn{
 		baseURL:       "https://unused",
-		token:         "tok",
+		auth:          StaticToken("tok", TokenTypePAT),
 		readonly:      true,
 		defaultSchema: "PUBLIC",
 		client:        &http.Client{},
@@ -703,7 +703,7 @@ func TestAsyncPolling(t *testing.T) {
 
 	conn := &snowflakeConn{
 		baseURL:       server.URL,
-		token:         "test-token",
+		auth:          StaticToken("test-token", TokenTypePAT),
 		defaultSchema: "PUBLIC",
 		client:        server.Client(),
 	}

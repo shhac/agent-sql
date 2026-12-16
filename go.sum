@@ -86,6 +86,8 @@ github.com/shhac/lib-agent-keyring v0.2.1 h1:VT5Vt0e6khgyLYmcD4PnaX0p2bBIWsIPQzD
 github.com/shhac/lib-agent-keyring v0.2.1/go.mod h1:Q2f8HpDLb1tJkTgfWvqWHIdqRsCN5OcHmcgY3Upyh4A=
 github.com/shhac/lib-agent-mcp v0.24.0 h1:SBTldY9sM+wA6eW48zX0Z0QYQUdarNjWzknxav+I/AU=
 github.com/shhac/lib-agent-mcp v0.24.0/go.mod h1:K8zwo67qSuJKW1+qVIyMIQigCZqzpTJ2/SzVKFw+DZw=
+github.com/shhac/lib-agent-oauth-client v0.2.0 h1:QnEQP3WZPw+kuLwlLu6LqbVIqRw+tBvwiHrlOBBiPo0=
+github.com/shhac/lib-agent-oauth-client v0.2.0/go.mod h1:0sS+0FAp5j4THolSYkclT/oYPDXgMnwp7cKCIwdfL0A=
 github.com/shhac/lib-agent-oauth-server v0.8.0 h1:c7fl+kSxK470aQKbNVspXlm98YNAcOnEAkjAxgATP1A=
 github.com/shhac/lib-agent-oauth-server v0.8.0/go.mod h1:x4gOQ3Aa3CGFYQnVPaDLl/89oNVkRaUbyT4cgLZKWmk=
 github.com/shhac/lib-agent-output v0.12.0 h1:Xlfvjew68PGwc3oMPp58AHfiSsHaaY/gULe11Cc0Ft8=

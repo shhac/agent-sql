@@ -124,8 +124,14 @@ func (c *snowflakeConn) doWithRetry(ctx context.Context, method, url string, bod
 			return nil, fmt.Errorf("create request: %w", err)
 		}
 
-		httpReq.Header.Set("Authorization", "Bearer "+c.token)
-		httpReq.Header.Set("X-Snowflake-Authorization-Token-Type", "PROGRAMMATIC_ACCESS_TOKEN")
+		// A token that cannot be had is not a transport failure: retrying
+		// would only repeat "log in again" four times, slower.
+		token, err := c.auth.Token(ctx)
+		if err != nil {
+			return nil, err
+		}
+		httpReq.Header.Set("Authorization", "Bearer "+token)
+		httpReq.Header.Set("X-Snowflake-Authorization-Token-Type", c.auth.Type)
 		httpReq.Header.Set("Accept", "application/json")
 		if body != nil {
 			httpReq.Header.Set("Content-Type", "application/json")

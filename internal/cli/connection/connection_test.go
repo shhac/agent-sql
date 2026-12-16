@@ -322,3 +322,50 @@ func TestConnectionUpdateOptionMergesWithExisting(t *testing.T) {
 		t.Errorf("options merge failed: %v", got.Options)
 	}
 }
+
+// A Snowflake login belongs to one account. Pairing it with anything else is
+// refused when the connection is written, not on the first query.
+func TestSnowflakeLoginCredentialMustFitTheConnection(t *testing.T) {
+	tests := []struct {
+		name    string
+		args    []string
+		wantErr string
+	}{
+		{"its own account", []string{"connection", "add", "sf", "--driver", "snowflake", "--account", "myorg-acct", "--credential", "sf-me"}, ""},
+		{"another account", []string{"connection", "add", "sf", "--driver", "snowflake", "--account", "someone-else", "--credential", "sf-me"}, `not "someone-else"`},
+		{"another driver", []string{"connection", "add", "pg", "postgres://h/d", "--credential", "sf-me"}, "cannot authenticate a PostgreSQL connection"},
+		{"an update to it", []string{"connection", "update", "existing", "--credential", "sf-me"}, "cannot authenticate a PostgreSQL connection"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			testutil.IsolateConfig(t)
+			if _, err := credential.Store("sf-me", credential.Credential{Kind: credential.KindSnowflakeOAuth, Account: "myorg-acct"}); err != nil {
+				t.Fatal(err)
+			}
+			if err := config.StoreConnection("existing", config.Connection{Driver: "pg", Host: "h"}); err != nil {
+				t.Fatal(err)
+			}
+
+			root := testRoot(t)
+			root.SetArgs(tt.args)
+			root.SetOut(io.Discard)
+			root.SetErr(io.Discard)
+			err := root.Execute()
+			if tt.wantErr == "" {
+				if err != nil {
+					t.Fatalf("Execute: %v", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Fatalf("err = %v, want it to mention %q", err, tt.wantErr)
+			}
+			if got := config.GetConnection("existing"); got == nil || got.Credential != "" {
+				t.Errorf("the refused pairing was stored: %+v", got)
+			}
+			if tt.args[1] == "add" && config.GetConnection(tt.args[2]) != nil {
+				t.Error("the refused connection was stored")
+			}
+		})
+	}
+}

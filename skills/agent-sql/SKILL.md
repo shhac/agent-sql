@@ -170,7 +170,7 @@ The agent may set `--username` and `--write` on the user's behalf, but secret va
 
 Errors include a `fixable_by` field:
 - `"agent"` -- you can fix this (typo in table name, wrong syntax). Error includes valid alternatives.
-- `"human"` -- requires human action (permission change, credential setup). Do not retry.
+- `"human"` -- requires human action (permission change, credential setup). Do not retry. A Snowflake connection that logs in through a browser reports an ended session this way, with the hint `agent-sql credential login <name>`: ask the user to run it, you cannot.
 - `"retry"` -- transient error (timeout, connection lost). Worth retrying.
 
 ## Per-command usage docs
