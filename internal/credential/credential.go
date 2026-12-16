@@ -14,6 +14,7 @@ import (
 	keyring "github.com/shhac/lib-agent-keyring"
 
 	"github.com/shhac/agent-sql/internal/config"
+	"github.com/shhac/agent-sql/internal/driver/snowflake"
 	"github.com/shhac/agent-sql/internal/errors"
 )
 
@@ -38,9 +39,42 @@ const (
 	KindSnowflakeOAuth = "snowflake-oauth"
 )
 
+// passwordKindName is how the default kind is spelled where a person has to
+// name it; stored, it is the absence of a kind.
+const passwordKindName = "password"
+
+// ParseKind reads a kind as a person writes it: nothing or "password" for
+// the default, otherwise a kind's own name.
+func ParseKind(name string) (string, error) {
+	switch name {
+	case "", passwordKindName:
+		return KindPassword, nil
+	case KindSnowflakeOAuth:
+		return KindSnowflakeOAuth, nil
+	}
+	return "", errors.New(
+		fmt.Sprintf("Unknown credential kind %q. Valid: %s, %s.", name, passwordKindName, KindSnowflakeOAuth),
+		errors.FixableByAgent,
+	)
+}
+
 // LogsIn reports whether the credential is a login rather than a stored
 // secret.
-func (c Credential) LogsIn() bool { return c.Kind == KindSnowflakeOAuth }
+func (c Credential) LogsIn() bool { return logsIn(c.Kind) }
+
+// LogsIn reports the same of a credential that has only been described.
+func (s Summary) LogsIn() bool { return logsIn(s.Kind) }
+
+func logsIn(kind string) bool { return kind == KindSnowflakeOAuth }
+
+// unknownKind is a stored kind this version cannot use: written by a newer
+// one, or by hand. It is refused rather than read as a password with none.
+func unknownKind(name, kind string) *errors.QueryError {
+	return errors.New(
+		fmt.Sprintf("Credential %q is of kind %q, which this version of agent-sql does not know.", name, kind),
+		errors.FixableByHuman,
+	).WithHint("Upgrade agent-sql, or re-add the credential.")
+}
 
 // Storage names where a credential's secret lives.
 const (
@@ -160,10 +194,13 @@ func Get(name string) (*Credential, error) {
 	if !ok {
 		return nil, nil
 	}
-	if entry.Kind != KindPassword {
+	if logsIn(entry.Kind) {
 		return &Credential{
 			Kind: entry.Kind, Account: entry.Account, Role: entry.Role, WritePermission: entry.WritePermission,
 		}, nil
+	}
+	if entry.Kind != KindPassword {
+		return nil, unknownKind(name, entry.Kind)
 	}
 	if !entry.KeychainManaged {
 		return &Credential{Username: entry.Username, Password: entry.Password, WritePermission: entry.WritePermission}, nil
@@ -198,7 +235,7 @@ func Describe(name string) (Summary, bool) {
 	}
 	storage := StorageFile
 	switch {
-	case entry.Kind != KindPassword:
+	case logsIn(entry.Kind):
 		storage = StorageNone
 	case entry.KeychainManaged:
 		storage = StorageKeychain
@@ -210,6 +247,11 @@ func Describe(name string) (Summary, bool) {
 // when there is one, credentials.json otherwise. A locked keychain is refused
 // rather than treated as absent, which would quietly move a secret to disk.
 func Store(name string, cred Credential) (storage string, err error) {
+	if cred.LogsIn() {
+		if _, err := snowflake.Origin(cred.Account); err != nil {
+			return "", err
+		}
+	}
 	// Whatever was logged in under this name was logged in for the credential
 	// being replaced: another account, another role, or none at all.
 	if err := forgetSession(context.Background(), name); err != nil {

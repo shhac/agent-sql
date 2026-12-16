@@ -213,6 +213,24 @@ func TestSnowflakeLoginCredentialIsHeldToItsDriverAndAccount(t *testing.T) {
 		})
 	}
 
+	t.Run("writes need the credential's permission like any other", func(t *testing.T) {
+		for _, permitted := range []bool{false, true} {
+			testutil.IsolateConfig(t)
+			writer := login
+			writer.WritePermission = permitted
+			storeCredential(t, "c", writer)
+			storeConnection(t, "db", config.Connection{Driver: "snowflake", Account: "myorg-acct", Credential: "c"})
+
+			_, err := Resolve(context.Background(), Opts{Connection: "db", Write: true})
+			if permitted && err != nil {
+				t.Errorf("permitted: %v", err)
+			}
+			if !permitted && (err == nil || !strings.Contains(err.Error(), "writePermission disabled")) {
+				t.Errorf("not permitted: %v", err)
+			}
+		}
+	})
+
 	t.Run("its own account, not logged in", func(t *testing.T) {
 		testutil.IsolateConfig(t)
 		storeCredential(t, "c", login)

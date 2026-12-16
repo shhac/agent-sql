@@ -20,7 +20,7 @@ func TestSnowflakeMockServer(t *testing.T) {
 	t.Run("mock server responds to SELECT", func(t *testing.T) {
 		conn, err := snowflake.Connect(snowflake.Opts{
 			Account:  "test",
-			Token:    "test-token",
+			Auth:     snowflake.PAT("test-token"),
 			Readonly: true,
 			BaseURL:  srv.URL(), // Use mock server URL
 		})
@@ -44,7 +44,7 @@ func TestSnowflakeMockServer(t *testing.T) {
 	t.Run("mock server blocks writes", func(t *testing.T) {
 		conn, err := snowflake.Connect(snowflake.Opts{
 			Account:  "test",
-			Token:    "test-token",
+			Auth:     snowflake.PAT("test-token"),
 			Readonly: true,
 			BaseURL:  srv.URL(),
 		})
@@ -63,7 +63,7 @@ func TestSnowflakeMockServer(t *testing.T) {
 		srv.Queries = nil // reset
 		conn, err := snowflake.Connect(snowflake.Opts{
 			Account:  "test",
-			Token:    "test-token",
+			Auth:     snowflake.PAT("test-token"),
 			Readonly: true,
 			BaseURL:  srv.URL(),
 		})
@@ -90,7 +90,7 @@ func TestSnowflakeMockServer(t *testing.T) {
 	t.Run("mock server rejects bad auth", func(t *testing.T) {
 		conn, err := snowflake.Connect(snowflake.Opts{
 			Account:  "test",
-			Token:    "", // no token
+			Auth:     snowflake.Auth{}, // no token
 			Readonly: true,
 			BaseURL:  srv.URL(),
 		})
@@ -122,7 +122,7 @@ func TestSnowflakeMockServer(t *testing.T) {
 		defer func() { srv.CustomHandler = nil }()
 
 		conn, err := snowflake.Connect(snowflake.Opts{
-			Account: "test", Token: "test-token",
+			Account: "test", Auth: snowflake.PAT("test-token"),
 			Readonly: true, BaseURL: srv.URL(),
 		})
 		if err != nil {

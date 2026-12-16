@@ -26,7 +26,7 @@ func connectSnowflakeURL(_ context.Context, _ driver.Driver, connStr string) (dr
 	return snowflake.Connect(snowflake.Opts{
 		Account: parsed.Account, Database: parsed.Database, Schema: parsed.Schema,
 		Warehouse: parsed.Warehouse, Role: parsed.Role,
-		Token: token, Readonly: true,
+		Auth: snowflake.PAT(token), Readonly: true,
 		Options: parsed.Options,
 	})
 }
@@ -34,14 +34,17 @@ func connectSnowflakeURL(_ context.Context, _ driver.Driver, connStr string) (dr
 // connectSnowflakeStored connects to a stored snowflake connection, signing
 // requests with the credential's PAT or with the access token of its login.
 func connectSnowflakeStored(_ context.Context, conn *config.Connection, creds auth, readonly bool) (driver.Connection, error) {
-	signing := snowflake.StaticToken(creds.Secret, snowflake.TokenTypePAT)
-	if creds.Token != nil {
-		signing = snowflake.Auth{Token: creds.Token, Type: snowflake.TokenTypeOAuth}
-	}
 	return snowflake.Connect(snowflake.Opts{
 		Account: conn.Account, Database: conn.Database, Schema: conn.Schema,
 		Warehouse: conn.Warehouse, Role: conn.Role,
-		Auth: signing, Readonly: readonly,
+		Auth: snowflakeSigning(creds), Readonly: readonly,
 		Options: conn.Options,
 	})
+}
+
+func snowflakeSigning(creds auth) snowflake.Auth {
+	if creds.Token != nil {
+		return snowflake.Auth{Token: creds.Token, Type: snowflake.TokenTypeOAuth}
+	}
+	return snowflake.PAT(creds.Secret)
 }

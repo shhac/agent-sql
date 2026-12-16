@@ -1,6 +1,7 @@
 package credential
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/spf13/cobra"
@@ -135,54 +136,22 @@ func registerAdd(parent *cobra.Command, globals func() *shared.GlobalFlags) {
 		Short: "Add or update a stored credential",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			name := args[0]
-			if kind == credential.KindSnowflakeOAuth {
-				return addSnowflakeLogin(globals().Format, name, loginFlags{
+			parsed, err := credential.ParseKind(kind)
+			if err != nil {
+				return err
+			}
+			if parsed == credential.KindSnowflakeOAuth {
+				return addSnowflakeLogin(globals().Format, args[0], loginFlags{
 					account: account, role: role, write: write,
 					secretGiven: username != "" || password != "" || form,
 				})
 			}
-			if kind != "" && kind != "password" {
-				return errors.New(
-					fmt.Sprintf("Unknown credential kind %q. Valid: password, %s.", kind, credential.KindSnowflakeOAuth),
-					errors.FixableByAgent,
-				)
-			}
 			if account != "" || role != "" {
 				return errors.New("--account and --role belong to --kind "+credential.KindSnowflakeOAuth+".", errors.FixableByAgent)
 			}
-
-			if form {
-				filledUser, filledPass, err := promptMissingViaDialog(cmd.Context(), name, username, password)
-				if err != nil {
-					return err
-				}
-				username = filledUser
-				password = filledPass
-			}
-
-			storage, err := credential.Store(name, credential.Credential{
-				Username:        username,
-				Password:        password,
-				WritePermission: write,
+			return addPassword(cmd.Context(), globals().Format, args[0], passwordFlags{
+				username: username, password: password, write: write, form: form,
 			})
-			if err != nil {
-				return err
-			}
-
-			if storage == credential.StorageFile {
-				output.Notice("credentials stored in plaintext (no OS keychain available)", "")
-			}
-
-			output.PrintResult(globals().Format, map[string]any{
-				"ok":              true,
-				"credential":      name,
-				"username":        username,
-				"writePermission": write,
-				"storage":         storage,
-				"hint":            fmt.Sprintf("Use with: agent-sql connection add <alias> --driver <pg|cockroachdb|sqlite|duckdb|mysql|mariadb|snowflake|mssql> --credential %s", name),
-			})
-			return nil
 		},
 	}
 	add.Flags().StringVar(&kind, "kind", "", "Credential kind: password (default) or snowflake-oauth (browser login, no stored secret)")
@@ -193,6 +162,44 @@ func registerAdd(parent *cobra.Command, globals func() *shared.GlobalFlags) {
 	add.Flags().BoolVar(&write, "write", false, "Allow write operations")
 	add.Flags().BoolVar(&form, "form", false, "Prompt for missing secrets via a native OS dialog (LLM never sees the input)")
 	parent.AddCommand(add)
+}
+
+type passwordFlags struct {
+	username, password string
+	write, form        bool
+}
+
+func addPassword(ctx context.Context, format, name string, flags passwordFlags) error {
+	username, password := flags.username, flags.password
+	if flags.form {
+		filledUser, filledPass, err := promptMissingViaDialog(ctx, name, username, password)
+		if err != nil {
+			return err
+		}
+		username, password = filledUser, filledPass
+	}
+
+	storage, err := credential.Store(name, credential.Credential{
+		Username:        username,
+		Password:        password,
+		WritePermission: flags.write,
+	})
+	if err != nil {
+		return err
+	}
+	if storage == credential.StorageFile {
+		output.Notice("credentials stored in plaintext (no OS keychain available)", "")
+	}
+
+	output.PrintResult(format, map[string]any{
+		"ok":              true,
+		"credential":      name,
+		"username":        username,
+		"writePermission": flags.write,
+		"storage":         storage,
+		"hint":            fmt.Sprintf("Use with: agent-sql connection add <alias> --driver <pg|cockroachdb|sqlite|duckdb|mysql|mariadb|snowflake|mssql> --credential %s", name),
+	})
+	return nil
 }
 
 func registerRemove(parent *cobra.Command, globals func() *shared.GlobalFlags) {
@@ -242,7 +249,7 @@ func listItem(name string) (map[string]any, bool) {
 		return nil, false
 	}
 	item := map[string]any{"name": name, "writePermission": summary.WritePermission}
-	if summary.Kind != credential.KindPassword {
+	if summary.LogsIn() {
 		return loginListItem(item, name, summary.Kind), true
 	}
 	cred, err := credential.Get(name)

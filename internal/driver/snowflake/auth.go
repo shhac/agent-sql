@@ -22,9 +22,13 @@ type Auth struct {
 	Type  string
 }
 
-// StaticToken is the Auth for a token that does not change, such as a PAT.
-func StaticToken(token, tokenType string) Auth {
-	return Auth{Token: func(context.Context) (string, error) { return token, nil }, Type: tokenType}
+// PAT is the Auth for a programmatic access token. An empty one is no Auth at
+// all, which Connect refuses.
+func PAT(token string) Auth {
+	if token == "" {
+		return Auth{}
+	}
+	return Auth{Token: func(context.Context) (string, error) { return token, nil }, Type: TokenTypePAT}
 }
 
 var accountPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)

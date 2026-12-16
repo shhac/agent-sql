@@ -6,6 +6,7 @@ import (
 	stderrors "errors"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -13,6 +14,7 @@ import (
 	oauthclient "github.com/shhac/lib-agent-oauth-client"
 	"github.com/shhac/lib-agent-oauth-client/oauthclienttest"
 
+	"github.com/shhac/agent-sql/internal/config"
 	"github.com/shhac/agent-sql/internal/errors"
 )
 
@@ -28,29 +30,34 @@ func snowflakeLogin(t *testing.T) (*oauthclienttest.IDP, *fakeKeychain) {
 	idp := oauthclienttest.New(t)
 	idp.OmitDiscovery = true
 
-	restore := UseLoginSeams(LoginSeams{
-		Sessions: sessions,
-		HTTP:     &oauthclient.Client{HTTP: idp.Client()},
-		Provider: func(account string) (oauthclient.Provider, error) {
-			if account != testAccount {
-				return oauthclient.Provider{Issuer: "https://" + account + ".example", TokenEndpoint: "https://" + account + ".example/t"}, nil
-			}
-			return oauthclient.Provider{
-				Issuer: idp.Issuer(), AuthorizationEndpoint: idp.AuthorizeEndpoint(), TokenEndpoint: idp.TokenEndpoint(),
-			}, nil
-		},
-		OpenBrowser: func(authorizeURL string) error {
-			go func() {
-				resp, err := idp.Client().Get(authorizeURL)
-				if err == nil {
-					_ = resp.Body.Close()
-				}
-			}()
-			return nil
-		},
+	swap(t, &sessionKeychain, oauthclient.SecretStore(sessions))
+	swap(t, &oauthHTTP, &oauthclient.Client{HTTP: idp.Client()})
+	swap(t, &snowflakeProvider, func(account string) (oauthclient.Provider, error) {
+		if account != testAccount {
+			return oauthclient.Provider{Issuer: "https://" + account + ".example", TokenEndpoint: "https://" + account + ".example/t"}, nil
+		}
+		return oauthclient.Provider{
+			Issuer: idp.Issuer(), AuthorizationEndpoint: idp.AuthorizeEndpoint(), TokenEndpoint: idp.TokenEndpoint(),
+		}, nil
 	})
-	t.Cleanup(restore)
+	swap(t, &openBrowser, func(authorizeURL string) error {
+		go func() {
+			resp, err := idp.Client().Get(authorizeURL)
+			if err == nil {
+				_ = resp.Body.Close()
+			}
+		}()
+		return nil
+	})
 	return idp, sessions
+}
+
+// swap replaces one of the package's seams for the length of a test.
+func swap[T any](t *testing.T, seam *T, with T) {
+	t.Helper()
+	original := *seam
+	*seam = with
+	t.Cleanup(func() { *seam = original })
 }
 
 func addLogin(t *testing.T, name string, cred Credential) {
@@ -83,9 +90,14 @@ func accessToken(t *testing.T, name string) (string, error) {
 
 func wantHuman(t *testing.T, err error, substr string) {
 	t.Helper()
+	wantFixableBy(t, err, errors.FixableByHuman, substr)
+}
+
+func wantFixableBy(t *testing.T, err error, by errors.FixableBy, substr string) {
+	t.Helper()
 	var qerr *errors.QueryError
-	if !stderrors.As(err, &qerr) || qerr.FixableBy != errors.FixableByHuman {
-		t.Fatalf("err = %v, want a human-fixable error", err)
+	if !stderrors.As(err, &qerr) || qerr.FixableBy != by {
+		t.Fatalf("err = %v, want an error fixable by %s", err, by)
 	}
 	if !strings.Contains(qerr.Error()+" "+qerr.Hint, substr) {
 		t.Errorf("err = %q (hint %q), want it to mention %q", qerr, qerr.Hint, substr)
@@ -177,10 +189,7 @@ func TestSnowflakeAccessTokenSaysWhenALoginIsNeeded(t *testing.T) {
 		login(t, "sf")
 		idp.TokenError = "temporarily_unavailable"
 		_, err := accessToken(t, "sf")
-		var qerr *errors.QueryError
-		if !stderrors.As(err, &qerr) || qerr.FixableBy != errors.FixableByRetry {
-			t.Fatalf("err = %v, want a retryable error, not \"log in again\"", err)
-		}
+		wantFixableBy(t, err, errors.FixableByRetry, "Could not refresh")
 	})
 }
 
@@ -304,8 +313,6 @@ func TestSnowflakeLoginReplacesAStoredPassword(t *testing.T) {
 }
 
 func TestSnowflakeProviderIsTheAccountsOwnEndpoints(t *testing.T) {
-	restore := UseLoginSeams(LoginSeams{})
-	restore()
 	provider, err := snowflakeProvider("myorg-myaccount")
 	if err != nil {
 		t.Fatal(err)
@@ -327,4 +334,176 @@ func readCredentialsFile(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return string(raw)
+}
+
+// A login that does not finish leaves things as they were: the session from
+// before still stands, and nothing the provider issued is in the error.
+func TestSnowflakeLoginThatFailsKeepsWhatWasThere(t *testing.T) {
+	tests := []struct {
+		name    string
+		arrange func(idp *oauthclienttest.IDP, sessions *fakeKeychain) context.Context
+		want    string
+	}{
+		{"declined at the provider", func(idp *oauthclienttest.IDP, _ *fakeKeychain) context.Context {
+			idp.AuthorizeError = "access_denied"
+			return context.Background()
+		}, "declined"},
+		{"the code is not exchanged", func(idp *oauthclienttest.IDP, _ *fakeKeychain) context.Context {
+			idp.TokenError = "invalid_grant"
+			return context.Background()
+		}, "did not complete"},
+		{"the person gives up", func(*oauthclienttest.IDP, *fakeKeychain) context.Context {
+			swap(t, &openBrowser, func(string) error { return nil })
+			ctx, cancel := context.WithCancel(context.Background())
+			cancel()
+			return ctx
+		}, "did not complete"},
+		{"the keychain refuses the session", func(_ *oauthclienttest.IDP, sessions *fakeKeychain) context.Context {
+			sessions.setErr = stderrors.New("write permission denied")
+			return context.Background()
+		}, "could not be kept"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			idp, sessions := snowflakeLogin(t)
+			addLogin(t, "sf", Credential{Account: testAccount})
+			login(t, "sf")
+			before := sessions.items["sf"]
+			issuedBefore := idp.AccessToken
+
+			ctx := tt.arrange(idp, sessions)
+			_, err := Login(ctx, "sf", func(string) {})
+			wantHuman(t, err, tt.want)
+			if sessions.items["sf"] != before {
+				t.Error("the earlier session was replaced or removed")
+			}
+			for _, secret := range []string{idp.AccessToken, idp.RefreshToken, issuedBefore} {
+				if secret != "" && strings.Contains(err.Error(), secret) {
+					t.Errorf("the error carries a token: %v", err)
+				}
+			}
+		})
+	}
+}
+
+func TestSnowflakeSessionThatCannotBeRead(t *testing.T) {
+	_, sessions := snowflakeLogin(t)
+	addLogin(t, "sf", Credential{Account: testAccount})
+	sessions.items["sf"] = "not json"
+
+	token, err := accessToken(t, "sf")
+	if token != "" {
+		t.Fatal("a token came out of an unreadable session")
+	}
+	wantHuman(t, err, "agent-sql credential login sf")
+	if state := DescribeSession("sf"); state.Status != "logged out" {
+		t.Errorf("state = %+v", state)
+	}
+
+	login(t, "sf")
+	if _, err := accessToken(t, "sf"); err != nil {
+		t.Fatalf("a login over the unreadable session: %v", err)
+	}
+
+	sessions.items["sf"] = "not json"
+	if err := Logout(context.Background(), "sf"); err != nil {
+		t.Fatal(err)
+	}
+	if _, kept := sessions.items["sf"]; kept {
+		t.Error("logout left the unreadable session behind")
+	}
+}
+
+// With the keychain locked the session can be neither used nor forgotten, so
+// nothing that depends on forgetting it goes ahead.
+func TestSnowflakeSessionBehindALockedKeychain(t *testing.T) {
+	_, sessions := snowflakeLogin(t)
+	addLogin(t, "sf", Credential{Account: testAccount})
+	login(t, "sf")
+	sessions.status = keyring.Locked
+
+	if _, err := accessToken(t, "sf"); err == nil || !strings.Contains(err.Error(), "locked") {
+		t.Errorf("token function: %v", err)
+	}
+	if state := DescribeSession("sf"); state.Status != "unavailable" {
+		t.Errorf("state = %+v", state)
+	}
+	if _, err := Store("sf", Credential{Kind: KindSnowflakeOAuth, Account: "someone-else"}); err == nil {
+		t.Error("the credential was re-pointed while its old session could not be forgotten")
+	}
+	if cred, _ := Get("sf"); cred == nil || cred.Account != testAccount {
+		t.Errorf("credential after the refused change = %+v", cred)
+	}
+	if err := Remove("sf"); err == nil {
+		t.Error("the credential was removed while its session could not be")
+	}
+	if !Exists("sf") {
+		t.Error("the credential is gone")
+	}
+}
+
+// A password credential never had a session: storing or removing one must not
+// leave login bookkeeping behind.
+func TestPasswordCredentialsLeaveNoSessionLockFiles(t *testing.T) {
+	snowflakeLogin(t)
+	if _, err := Store("pw", Credential{Username: "u", Password: "p"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := Remove("pw"); err != nil {
+		t.Fatal(err)
+	}
+	if entries, _ := os.ReadDir(filepath.Join(config.ConfigDir(), "sessions")); len(entries) != 0 {
+		t.Errorf("%d lock files were created", len(entries))
+	}
+}
+
+func TestStoreRefusesALoginForSomethingThatIsNotAnAccount(t *testing.T) {
+	snowflakeLogin(t)
+	for _, account := range []string{"", "evil.example/", "a b"} {
+		if _, err := Store("sf", Credential{Kind: KindSnowflakeOAuth, Account: account}); err == nil {
+			t.Errorf("account %q was accepted", account)
+		}
+	}
+	if Exists("sf") {
+		t.Error("a credential was stored")
+	}
+}
+
+func TestParseKind(t *testing.T) {
+	tests := []struct {
+		name, want string
+		ok         bool
+	}{
+		{"", KindPassword, true},
+		{"password", KindPassword, true},
+		{"snowflake-oauth", KindSnowflakeOAuth, true},
+		{"oidc", "", false},
+		{"Password", "", false},
+	}
+	for _, tt := range tests {
+		got, err := ParseKind(tt.name)
+		if got != tt.want || (err == nil) != tt.ok {
+			t.Errorf("ParseKind(%q) = %q, %v", tt.name, got, err)
+		}
+	}
+}
+
+// A kind written by a newer version is not a password with nothing in it.
+func TestACredentialOfAnUnknownKindIsRefused(t *testing.T) {
+	useKeychain(t, &fakeKeychain{status: keyring.Ready})
+	err := updateIndex(func(entries map[string]indexEntry) error {
+		entries["new"] = indexEntry{Kind: "something-newer"}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cred, err := Get("new")
+	if cred != nil {
+		t.Fatalf("read as %+v", cred)
+	}
+	wantHuman(t, err, "something-newer")
+	if summary, _ := Describe("new"); summary.LogsIn() {
+		t.Error("described as a login")
+	}
 }

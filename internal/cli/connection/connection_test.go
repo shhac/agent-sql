@@ -335,6 +335,8 @@ func TestSnowflakeLoginCredentialMustFitTheConnection(t *testing.T) {
 		{"another account", []string{"connection", "add", "sf", "--driver", "snowflake", "--account", "someone-else", "--credential", "sf-me"}, `not "someone-else"`},
 		{"another driver", []string{"connection", "add", "pg", "postgres://h/d", "--credential", "sf-me"}, "cannot authenticate a PostgreSQL connection"},
 		{"an update to it", []string{"connection", "update", "existing", "--credential", "sf-me"}, "cannot authenticate a PostgreSQL connection"},
+		{"another account, by URL", []string{"connection", "add", "sf", "snowflake://someone-else/DB", "--credential", "sf-me"}, `not "someone-else"`},
+		{"an update that changes only the driver", []string{"connection", "update", "bound", "--driver", "pg"}, "cannot authenticate a PostgreSQL connection"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -343,6 +345,10 @@ func TestSnowflakeLoginCredentialMustFitTheConnection(t *testing.T) {
 				t.Fatal(err)
 			}
 			if err := config.StoreConnection("existing", config.Connection{Driver: "pg", Host: "h"}); err != nil {
+				t.Fatal(err)
+			}
+			bound := config.Connection{Driver: "snowflake", Account: "myorg-acct", Credential: "sf-me"}
+			if err := config.StoreConnection("bound", bound); err != nil {
 				t.Fatal(err)
 			}
 
@@ -362,6 +368,9 @@ func TestSnowflakeLoginCredentialMustFitTheConnection(t *testing.T) {
 			}
 			if got := config.GetConnection("existing"); got == nil || got.Credential != "" {
 				t.Errorf("the refused pairing was stored: %+v", got)
+			}
+			if got := config.GetConnection("bound"); got == nil || got.Driver != "snowflake" {
+				t.Errorf("the refused update was stored: %+v", got)
 			}
 			if tt.args[1] == "add" && config.GetConnection(tt.args[2]) != nil {
 				t.Error("the refused connection was stored")

@@ -3,7 +3,6 @@ package credential
 import (
 	"encoding/json"
 	"io"
-	"os"
 	"strings"
 	"testing"
 
@@ -13,23 +12,16 @@ import (
 
 // run executes one credential command and returns what it printed and the
 // error it returned.
-func run(t *testing.T, args ...string) (stdout string, err error) {
+func run(t *testing.T, args ...string) (string, error) {
 	t.Helper()
-	r, w, pipeErr := os.Pipe()
-	if pipeErr != nil {
-		t.Fatal(pipeErr)
-	}
-	previous := os.Stdout
-	os.Stdout = w
+	stdout, restore := captureStdout(t)
 	root := testRoot(t)
 	root.SetArgs(append([]string{"credential"}, args...))
 	root.SetOut(io.Discard)
 	root.SetErr(io.Discard)
-	err = root.Execute()
-	_ = w.Close()
-	os.Stdout = previous
-	out, _ := io.ReadAll(r)
-	return string(out), err
+	err := root.Execute()
+	restore()
+	return stdout.String(), err
 }
 
 func TestAddSnowflakeLogin(t *testing.T) {

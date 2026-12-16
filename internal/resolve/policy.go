@@ -80,21 +80,29 @@ func authFor(d driver.Driver, conn *config.Connection, cred *credential.Credenti
 	return auth{}, nil
 }
 
-// loginAuth is for a credential that logs a person in. Each such kind belongs
-// to one driver, and its tokens go only to the account it was added for.
+// loginAuth is for a credential that logs a person in.
 func loginAuth(d driver.Driver, conn *config.Connection, cred *credential.Credential) (auth, error) {
-	if d != driver.DriverSnowflake {
-		return auth{}, errors.New(
-			fmt.Sprintf("Credential %q is a Snowflake login and cannot authenticate a %s connection.",
-				conn.Credential, driver.Lookup(d).DisplayLabel),
-			errors.FixableByHuman,
-		)
+	if err := checkLoginPairing(d, conn, cred); err != nil {
+		return auth{}, err
 	}
 	token, err := credential.AccessToken(conn.Credential, *cred, conn.Account)
 	if err != nil {
 		return auth{}, err
 	}
 	return auth{Token: token}, nil
+}
+
+// checkLoginPairing: a login belongs to one driver, and its tokens go only to
+// the account it was added for.
+func checkLoginPairing(d driver.Driver, conn *config.Connection, cred *credential.Credential) error {
+	if d != driver.DriverSnowflake {
+		return errors.New(
+			fmt.Sprintf("Credential %q is a Snowflake login and cannot authenticate a %s connection.",
+				conn.Credential, driver.Lookup(d).DisplayLabel),
+			errors.FixableByHuman,
+		)
+	}
+	return cred.BoundTo(conn.Credential, conn.Account)
 }
 
 // CheckCredential reports whether a stored connection's credential can be
@@ -104,13 +112,21 @@ func loginAuth(d driver.Driver, conn *config.Connection, cred *credential.Creden
 // reported when connecting.
 func CheckCredential(conn *config.Connection) error {
 	summary, found := credential.Describe(conn.Credential)
-	if !found || summary.Kind == credential.KindPassword {
+	if !found || !summary.LogsIn() {
 		return nil
 	}
 	cred, err := credential.Get(conn.Credential)
 	if err != nil || cred == nil {
 		return err
 	}
-	_, err = loginAuth(driver.Driver(conn.Driver), conn, cred)
-	return err
+	return checkLoginPairing(storedDriver(conn), conn, cred)
+}
+
+// storedDriver is the driver a stored connection names, or the one its URL
+// implies when it names none.
+func storedDriver(conn *config.Connection) driver.Driver {
+	if conn.Driver == "" && conn.URL != "" {
+		return driver.DetectDriverFromURL(conn.URL)
+	}
+	return driver.Driver(conn.Driver)
 }

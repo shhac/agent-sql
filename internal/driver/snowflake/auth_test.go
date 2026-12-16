@@ -38,7 +38,7 @@ func TestOrigin(t *testing.T) {
 }
 
 func TestConnectRefusesAnAccountThatIsNotAHostname(t *testing.T) {
-	if _, err := Connect(Opts{Account: "evil.example/", Token: "tok"}); err == nil {
+	if _, err := Connect(Opts{Account: "evil.example/", Auth: PAT("tok")}); err == nil {
 		t.Fatal("a token would have been sent to a host of the caller's choosing")
 	}
 }

@@ -97,10 +97,7 @@ func resolveFromConfig(ctx context.Context, alias string, write bool) (driver.Co
 	}
 	conn := *stored
 
-	d := driver.Driver(conn.Driver)
-	if d == "" && conn.URL != "" {
-		d = driver.DetectDriverFromURL(conn.URL)
-	}
+	d := storedDriver(&conn)
 	if d == "" {
 		return nil, errors.New("Cannot determine driver type.", errors.FixableByAgent)
 	}

@@ -10,7 +10,6 @@ import (
 
 	"github.com/shhac/agent-sql/internal/cli/shared"
 	"github.com/shhac/agent-sql/internal/credential"
-	"github.com/shhac/agent-sql/internal/driver/snowflake"
 	"github.com/shhac/agent-sql/internal/errors"
 	"github.com/shhac/agent-sql/internal/output"
 )
@@ -33,9 +32,6 @@ func addSnowflakeLogin(format, name string, flags loginFlags) error {
 	if flags.account == "" {
 		return errors.New("A snowflake-oauth credential needs --account.", errors.FixableByAgent).
 			WithHint("The account identifier of the connection it will log in to, e.g. --account myorg-myaccount.")
-	}
-	if _, err := snowflake.Origin(flags.account); err != nil {
-		return err
 	}
 
 	storage, err := credential.Store(name, credential.Credential{

@@ -386,7 +386,7 @@ func TestClassifyError(t *testing.T) {
 
 func TestConnectValidation(t *testing.T) {
 	t.Run("rejects empty account", func(t *testing.T) {
-		_, err := Connect(Opts{Token: "test-token"})
+		_, err := Connect(Opts{Auth: PAT("test-token")})
 		if err == nil {
 			t.Fatal("expected error")
 		}
@@ -400,7 +400,7 @@ func TestConnectValidation(t *testing.T) {
 	})
 
 	t.Run("succeeds with valid opts", func(t *testing.T) {
-		conn, err := Connect(Opts{Account: "test", Token: "tok"})
+		conn, err := Connect(Opts{Account: "test", Auth: PAT("tok")})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -511,7 +511,7 @@ func TestExecuteStatementMergesOptions(t *testing.T) {
 
 	conn := &snowflakeConn{
 		baseURL: server.URL,
-		auth:    StaticToken("tok", TokenTypePAT),
+		auth:    PAT("tok"),
 		options: map[string]string{"QUERY_TAG": "agent-sql", "TIMEZONE": "UTC"},
 		client:  server.Client(),
 	}
@@ -549,7 +549,7 @@ func TestExecuteStatementOptionsCannotOverrideSafety(t *testing.T) {
 
 	conn := &snowflakeConn{
 		baseURL: server.URL,
-		auth:    StaticToken("tok", TokenTypePAT),
+		auth:    PAT("tok"),
 		options: map[string]string{"MULTI_STATEMENT_COUNT": "5"},
 		client:  server.Client(),
 	}
@@ -608,7 +608,7 @@ func TestQueryWithMockServer(t *testing.T) {
 
 	conn := &snowflakeConn{
 		baseURL:       server.URL,
-		auth:          StaticToken("test-token", TokenTypePAT),
+		auth:          PAT("test-token"),
 		database:      "TESTDB",
 		schema:        "PUBLIC",
 		defaultSchema: "PUBLIC",
@@ -638,7 +638,7 @@ func TestQueryWithMockServer(t *testing.T) {
 func TestQueryReadonlyBlocksWrite(t *testing.T) {
 	conn := &snowflakeConn{
 		baseURL:       "https://unused",
-		auth:          StaticToken("tok", TokenTypePAT),
+		auth:          PAT("tok"),
 		readonly:      true,
 		defaultSchema: "PUBLIC",
 		client:        &http.Client{},
@@ -703,7 +703,7 @@ func TestAsyncPolling(t *testing.T) {
 
 	conn := &snowflakeConn{
 		baseURL:       server.URL,
-		auth:          StaticToken("test-token", TokenTypePAT),
+		auth:          PAT("test-token"),
 		defaultSchema: "PUBLIC",
 		client:        server.Client(),
 	}
@@ -767,7 +767,7 @@ func TestSnowflakeIntegration(t *testing.T) {
 
 	conn, err := Connect(Opts{
 		Account:   account,
-		Token:     token,
+		Auth:      PAT(token),
 		Database:  os.Getenv("AGENT_SQL_SNOWFLAKE_TEST_DATABASE"),
 		Schema:    os.Getenv("AGENT_SQL_SNOWFLAKE_TEST_SCHEMA"),
 		Warehouse: os.Getenv("AGENT_SQL_SNOWFLAKE_TEST_WAREHOUSE"),

@@ -19,8 +19,7 @@ type Opts struct {
 	Schema    string
 	Warehouse string
 	Role      string
-	Token     string // PAT secret; ignored when Auth is set
-	Auth      Auth   // how requests are signed; defaults to Token as a PAT
+	Auth      Auth // how requests are signed: PAT(token), or a login's token function
 	Readonly  bool
 	BaseURL   string // override API base URL (for testing with mock servers)
 	// Options are session parameters threaded into every statement's
@@ -36,12 +35,8 @@ func Connect(opts Opts) (driver.Connection, error) {
 	if opts.Account == "" {
 		return nil, errors.New("Snowflake account is required", errors.FixableByHuman)
 	}
-	auth := opts.Auth
-	if auth.Token == nil {
-		if opts.Token == "" {
-			return nil, errors.New("Snowflake PAT token is required", errors.FixableByHuman)
-		}
-		auth = StaticToken(opts.Token, TokenTypePAT)
+	if opts.Auth.Token == nil {
+		return nil, errors.New("Snowflake PAT token is required", errors.FixableByHuman)
 	}
 
 	baseURL := opts.BaseURL
@@ -59,7 +54,7 @@ func Connect(opts Opts) (driver.Connection, error) {
 
 	return &snowflakeConn{
 		baseURL:       baseURL,
-		auth:          auth,
+		auth:          opts.Auth,
 		database:      opts.Database,
 		schema:        opts.Schema,
 		warehouse:     opts.Warehouse,
