@@ -2,8 +2,6 @@
 package truncation
 
 import (
-	"fmt"
-
 	"github.com/shhac/agent-sql/internal/output"
 )
 
@@ -80,9 +78,4 @@ func (tw *TruncatingWriter) applyTruncation(row map[string]any) any {
 		result[k] = v
 	}
 	return result
-}
-
-// FormatTruncatedLength returns a display string like "500 chars".
-func FormatTruncatedLength(n int) string {
-	return fmt.Sprintf("%d", n)
 }

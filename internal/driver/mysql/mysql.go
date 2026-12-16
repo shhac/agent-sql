@@ -200,9 +200,3 @@ func (c *mysqlConn) QueryStream(ctx context.Context, sqlStr string, opts driver.
 func (c *mysqlConn) Close() error {
 	return c.db.Close()
 }
-
-// normalizeValue delegates to the shared helper.
-// Kept as a package-level function for test compatibility.
-func normalizeValue(v any) any {
-	return driver.NormalizeValue(v)
-}

@@ -526,3 +526,16 @@ func TestConnectionTarget(t *testing.T) {
 		})
 	}
 }
+
+// write saves cfg whole, with none of update's read-modify-write. Tests use it
+// to put a known file on disk.
+func write(cfg *Config) error {
+	clearCache()
+	return store().Save(cfg)
+}
+
+func clearCache() {
+	cacheMu.Lock()
+	defer cacheMu.Unlock()
+	cache = nil
+}

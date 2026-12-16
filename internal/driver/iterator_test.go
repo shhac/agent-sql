@@ -150,3 +150,15 @@ func TestCollectStream(t *testing.T) {
 		t.Errorf("read result = %+v, %v", read, err)
 	}
 }
+
+// SliceIterator is a RowIterator over rows already in memory.
+func SliceIterator(columns []string, rows []map[string]any) *RowIterator {
+	idx := -1
+	return NewRowIterator(
+		columns,
+		func() bool { idx++; return idx < len(rows) },
+		func() (map[string]any, error) { return rows[idx], nil },
+		func() error { return nil },
+		func() error { return nil },
+	)
+}

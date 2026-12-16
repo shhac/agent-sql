@@ -161,29 +161,6 @@ func TestClassifyError(t *testing.T) {
 	})
 }
 
-func TestNormalizeValue(t *testing.T) {
-	t.Run("converts bytes to string", func(t *testing.T) {
-		got := normalizeValue([]byte("hello"))
-		if s, ok := got.(string); !ok || s != "hello" {
-			t.Errorf("normalizeValue([]byte) = %v (%T), want string hello", got, got)
-		}
-	})
-
-	t.Run("passes through other types", func(t *testing.T) {
-		got := normalizeValue(int64(42))
-		if n, ok := got.(int64); !ok || n != 42 {
-			t.Errorf("normalizeValue(int64) = %v (%T), want int64 42", got, got)
-		}
-	})
-
-	t.Run("passes through nil", func(t *testing.T) {
-		got := normalizeValue(nil)
-		if got != nil {
-			t.Errorf("normalizeValue(nil) = %v, want nil", got)
-		}
-	})
-}
-
 func TestWriteCommands(t *testing.T) {
 	for _, cmd := range []string{"INSERT", "UPDATE", "DELETE", "REPLACE", "CREATE", "ALTER", "DROP", "TRUNCATE"} {
 		found := false

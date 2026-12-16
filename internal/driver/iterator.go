@@ -30,18 +30,6 @@ func (r *RowIterator) Err() error { return r.errFn() }
 // Close releases the underlying resources.
 func (r *RowIterator) Close() error { return r.closeFn() }
 
-// SliceIterator wraps a pre-collected slice as a RowIterator (for non-streaming drivers).
-func SliceIterator(columns []string, rows []map[string]any) *RowIterator {
-	idx := -1
-	return NewRowIterator(
-		columns,
-		func() bool { idx++; return idx < len(rows) },
-		func() (map[string]any, error) { return rows[idx], nil },
-		func() error { return nil },
-		func() error { return nil },
-	)
-}
-
 // Collect drains a RowIterator into a QueryResult.
 func Collect(iter *RowIterator) (*QueryResult, error) {
 	defer func() { _ = iter.Close() }()

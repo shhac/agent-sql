@@ -74,13 +74,6 @@ func store() creds.Store {
 	return creds.Store{Path: configPath()}
 }
 
-// clearCache forces a re-read on next access.
-func clearCache() {
-	cacheMu.Lock()
-	defer cacheMu.Unlock()
-	cache = nil
-}
-
 // Read returns the current configuration.
 func Read() *Config {
 	cacheMu.Lock()
@@ -103,19 +96,6 @@ func Read() *Config {
 	}
 	cache = &cfg
 	return cache
-}
-
-// write saves the configuration to disk. It performs a plain save, not a
-// read-modify-write — callers that need to mutate the existing config should
-// go through update (via StoreConnection, RemoveConnection, SetDefault,
-// UpdateSetting, or ResetSettings) instead of calling Read then write
-// directly, which reintroduces the lost-update race update exists to close.
-func write(cfg *Config) error {
-	cacheMu.Lock()
-	cache = nil
-	cacheMu.Unlock()
-
-	return store().Save(cfg)
 }
 
 // update runs a read-modify-write of the config file under one exclusive
