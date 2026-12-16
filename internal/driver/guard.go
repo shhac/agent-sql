@@ -46,3 +46,30 @@ func GuardReadOnly(sql string) error {
 
 	return nil
 }
+
+// DetectCommand checks if SQL starts with a known write command.
+// Returns the matched command (e.g. "INSERT") or empty string.
+func DetectCommand(sql string, commands []string) string {
+	trimmed := strings.TrimSpace(sql)
+	if trimmed == "" {
+		return ""
+	}
+	end := strings.IndexAny(trimmed, " \t\n\r(")
+	firstWord := trimmed
+	if end >= 0 {
+		firstWord = trimmed[:end]
+	}
+	firstWord = strings.ToUpper(firstWord)
+	for _, cmd := range commands {
+		if firstWord == cmd {
+			return cmd
+		}
+	}
+	return ""
+}
+
+// WriteCommands is the shared set of SQL write commands used by keyword guards.
+var WriteCommands = []string{
+	"INSERT", "UPDATE", "DELETE", "CREATE", "ALTER", "DROP",
+	"TRUNCATE", "MERGE", "GRANT", "REVOKE",
+}

@@ -26,16 +26,10 @@ func ClassifyError(err error) error {
 }
 
 func classifyError(err error) error {
-	if err == nil {
-		return nil
-	}
+	return errors.Classify(err, classifyDriverError)
+}
 
-	// Already classified
-	var qerr *errors.QueryError
-	if errors.As(err, &qerr) {
-		return qerr
-	}
-
+func classifyDriverError(err error) error {
 	msg := err.Error()
 
 	var apiErr *snowflakeAPIError

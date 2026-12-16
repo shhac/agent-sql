@@ -107,3 +107,19 @@ func TestQueryErrorUnwrapReturnsCause(t *testing.T) {
 		t.Error("Unwrap() should return nil when no cause")
 	}
 }
+
+func TestClassify(t *testing.T) {
+	driverVerdict := New("from the driver", FixableByHuman)
+	classify := func(error) error { return driverVerdict }
+
+	if got := Classify(nil, classify); got != nil {
+		t.Errorf("nil became %v", got)
+	}
+	already := New("already classified", FixableByRetry)
+	if got := Classify(fmt.Errorf("wrapped: %w", already), classify); got != error(already) {
+		t.Errorf("a classified error was reclassified: %v", got)
+	}
+	if got := Classify(fmt.Errorf("raw"), classify); got != error(driverVerdict) {
+		t.Errorf("a raw error skipped the driver's classifier: %v", got)
+	}
+}

@@ -2,44 +2,14 @@ package driver
 
 import "database/sql"
 
-// ScanAllRows scans all rows from *sql.Rows into a QueryResult.
+// ScanAllRows reads every row of *sql.Rows into a QueryResult and closes it.
 // The normalize function is applied to each value if non-nil.
-// Closes rows when done.
 func ScanAllRows(rows *sql.Rows, normalize func(any) any) (*QueryResult, error) {
-	columns, err := rows.Columns()
+	iter, err := SQLRowsIterator(rows, normalize)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = rows.Close() }()
-
-	var results []map[string]any
-	values := make([]any, len(columns))
-	ptrs := make([]any, len(columns))
-	for i := range values {
-		ptrs[i] = &values[i]
-	}
-
-	for rows.Next() {
-		if err := rows.Scan(ptrs...); err != nil {
-			return nil, err
-		}
-		row := make(map[string]any, len(columns))
-		for i, col := range columns {
-			if normalize != nil {
-				row[col] = normalize(values[i])
-			} else {
-				row[col] = values[i]
-			}
-		}
-		results = append(results, row)
-		for i := range values {
-			values[i] = nil
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return &QueryResult{Columns: columns, Rows: results}, nil
+	return Collect(iter)
 }
 
 // SQLRowsIterator wraps *sql.Rows into a RowIterator.

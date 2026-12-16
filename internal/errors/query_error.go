@@ -45,3 +45,19 @@ func NotFound(alias string, available []string) *QueryError {
 		FixableByAgent,
 	)
 }
+
+// Classify turns a driver's error into a classified one. nil stays nil, and an
+// error that is already classified is returned as it is, so a second pass
+// through a driver's classifier cannot replace the first verdict. Anything
+// else goes to classify, which holds what the driver knows about its own
+// error codes and messages.
+func Classify(err error, classify func(error) error) error {
+	if err == nil {
+		return nil
+	}
+	var qerr *QueryError
+	if As(err, &qerr) {
+		return qerr
+	}
+	return classify(err)
+}

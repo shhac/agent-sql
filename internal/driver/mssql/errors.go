@@ -1,24 +1,16 @@
 package mssql
 
 import (
-	stderrors "errors"
 	"strings"
 
 	"github.com/shhac/agent-sql/internal/errors"
 )
 
 func classifyError(err error) error {
-	if err == nil {
-		return nil
-	}
+	return errors.Classify(err, classifyDriverError)
+}
 
-	// Already classified -- pass through unchanged so re-wrapping
-	// doesn't lose the original FixableBy classification.
-	var qerr *errors.QueryError
-	if stderrors.As(err, &qerr) {
-		return qerr
-	}
-
+func classifyDriverError(err error) error {
 	msg := err.Error()
 
 	// Login failed
