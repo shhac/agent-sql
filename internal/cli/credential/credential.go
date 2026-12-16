@@ -2,14 +2,14 @@ package credential
 
 import (
 	"fmt"
-	"runtime"
 
 	"github.com/spf13/cobra"
+
+	libcli "github.com/shhac/lib-agent-cli/cli"
 
 	"github.com/shhac/agent-sql/internal/cli/shared"
 	"github.com/shhac/agent-sql/internal/credential"
 	"github.com/shhac/agent-sql/internal/output"
-	libcli "github.com/shhac/lib-agent-cli/cli"
 )
 
 const usageText = `credential — Manage stored credentials for SQL database authentication
@@ -59,10 +59,15 @@ SNOWFLAKE NOTE:
     agent-sql credential add sf-cred --password <PAT>
     agent-sql connection add sf-prod --driver snowflake --account myorg-myaccount --database MYDB --credential sf-cred
 
-KEYCHAIN (macOS):
-  On macOS, credentials are stored in the system keychain automatically.
-  Non-macOS falls back to plaintext config. credential list output is identical
-  regardless of storage backend.
+KEYCHAIN:
+  Secrets go to the OS keychain when there is one (macOS Keychain, Linux
+  Secret Service, Windows Credential Manager); the add receipt says
+  "storage":"keychain". With no keychain they are written to
+  credentials.json in plaintext, with a notice on stderr.
+  A locked keychain is never worked around: add, remove and any command that
+  needs the credential fail with fixable_by "human" until it is unlocked.
+  credential list shows "unavailable" for an entry whose secret cannot be
+  read right now.
 
 CONFIG: ~/.config/agent-sql/credentials.json (respects XDG_CONFIG_HOME)
 `
@@ -117,8 +122,8 @@ func registerAdd(parent *cobra.Command, globals func() *shared.GlobalFlags) {
 				return err
 			}
 
-			if storage == "file" && runtime.GOOS != "darwin" {
-				output.Notice("credentials stored in plaintext (macOS Keychain not available)", "")
+			if storage == credential.StorageFile {
+				output.Notice("credentials stored in plaintext (no OS keychain available)", "")
 			}
 
 			output.PrintResult(globals().Format, map[string]any{
@@ -165,20 +170,9 @@ func registerList(parent *cobra.Command, globals func() *shared.GlobalFlags) {
 
 			items := make([]any, 0, len(names))
 			for _, name := range names {
-				cred := credential.Get(name)
-				if cred == nil {
-					continue
+				if item, ok := listItem(name); ok {
+					items = append(items, item)
 				}
-				maskedPass := ""
-				if cred.Password != "" && cred.Password != "__KEYCHAIN__" {
-					maskedPass = "****"
-				}
-				items = append(items, map[string]any{
-					"name":            name,
-					"username":        cred.Username,
-					"password":        maskedPass,
-					"writePermission": cred.WritePermission,
-				})
 			}
 
 			output.PrintList(globals().Format, items, nil, true)
@@ -186,4 +180,33 @@ func registerList(parent *cobra.Command, globals func() *shared.GlobalFlags) {
 		},
 	}
 	parent.AddCommand(list)
+}
+
+// listItem is one row of `credential list`. A credential whose secret cannot
+// be read right now is still listed, with the reason, rather than dropped or
+// shown with placeholder values.
+func listItem(name string) (map[string]any, bool) {
+	summary, ok := credential.Describe(name)
+	if !ok {
+		return nil, false
+	}
+	item := map[string]any{"name": name, "writePermission": summary.WritePermission}
+	cred, err := credential.Get(name)
+	if err != nil {
+		item["unavailable"] = err.Error()
+		return item, true
+	}
+	if cred == nil {
+		return nil, false
+	}
+	item["username"] = cred.Username
+	item["password"] = mask(cred.Password)
+	return item, true
+}
+
+func mask(secret string) string {
+	if secret == "" {
+		return ""
+	}
+	return "****"
 }

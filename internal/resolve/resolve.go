@@ -121,14 +121,21 @@ func resolveFromConfig(ctx context.Context, alias string, write bool) (driver.Co
 		return nil, errors.New("Cannot determine driver type.", errors.FixableByAgent)
 	}
 
+	cred, err := credFor(conn)
+	if err != nil {
+		return nil, err
+	}
 	if write {
-		cred := credFor(conn)
 		if err := checkWritePermission(d, cred, alias); err != nil {
 			return nil, err
 		}
 	}
+	creds, err := authFor(d, cred)
+	if err != nil {
+		return nil, err
+	}
 
-	return connectFromConfig(ctx, d, conn, !write)
+	return connectFromConfig(ctx, d, conn, creds, !write)
 }
 
 // connectFromURL dispatches an ad-hoc URL to the right driver.
@@ -153,8 +160,7 @@ func connectFromURL(ctx context.Context, d driver.Driver, connStr string) (drive
 }
 
 // connectFromConfig dispatches a stored connection to the right driver.
-func connectFromConfig(ctx context.Context, d driver.Driver, conn *config.Connection, readonly bool) (driver.Connection, error) {
-	cred := credFor(conn)
+func connectFromConfig(ctx context.Context, d driver.Driver, conn *config.Connection, creds auth, readonly bool) (driver.Connection, error) {
 	switch d {
 	case driver.DriverSQLite:
 		path := resolveFilePath(conn, "sqlite://")
@@ -169,13 +175,13 @@ func connectFromConfig(ctx context.Context, d driver.Driver, conn *config.Connec
 		}
 		return duckdb.Connect(ctx, duckdb.Opts{Path: path, Readonly: readonly, Options: conn.Options})
 	case driver.DriverPG, driver.DriverCockroachDB:
-		return connectPgLikeConfig(ctx, d, conn, cred, readonly)
+		return connectPgLikeConfig(ctx, d, conn, creds, readonly)
 	case driver.DriverMySQL, driver.DriverMariaDB:
-		return connectMysqlLikeConfig(d, conn, cred, readonly)
+		return connectMysqlLikeConfig(d, conn, creds, readonly)
 	case driver.DriverSnowflake:
-		return connectSnowflakeConfig(conn, cred, readonly)
+		return connectSnowflakeConfig(conn, creds, readonly)
 	case driver.DriverMSSQL:
-		return connectMssqlConfig(conn, cred, readonly)
+		return connectMssqlConfig(conn, creds, readonly)
 	}
 	return nil, errors.New(fmt.Sprintf("Unknown driver '%s'.", d), errors.FixableByAgent)
 }

@@ -97,11 +97,20 @@ func TestCredentialAddViaFlagsRoundTrip(t *testing.T) {
 		t.Fatalf("Execute: %v", err)
 	}
 
-	got := credential.Get("test-cred")
+	got := mustGet(t, "test-cred")
 	if got == nil {
 		t.Fatal("credential not stored")
 	}
 	if got.Username != "u" || got.Password != "p" {
 		t.Errorf("round-trip lost values: %+v", got)
 	}
+}
+
+func mustGet(t *testing.T, name string) *credential.Credential {
+	t.Helper()
+	cred, err := credential.Get(name)
+	if err != nil {
+		t.Fatalf("Get(%q): %v", name, err)
+	}
+	return cred
 }

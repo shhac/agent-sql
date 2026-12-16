@@ -16,11 +16,12 @@ func rejectAdHocWrite() *errors.QueryError {
 	return errors.New("Write mode is not available for ad-hoc connections.", errors.FixableByHuman)
 }
 
-// credFor looks up the credential referenced by a stored connection,
-// or nil if the connection has no credential reference.
-func credFor(conn *config.Connection) *credential.Credential {
+// credFor resolves the credential a stored connection references, or nil if
+// it references none. A credential that is stored but cannot be read is an
+// error here, before any driver sees it.
+func credFor(conn *config.Connection) (*credential.Credential, error) {
 	if conn.Credential == "" {
-		return nil
+		return nil, nil
 	}
 	return credential.Get(conn.Credential)
 }
@@ -45,22 +46,29 @@ func checkWritePermission(d driver.Driver, cred *credential.Credential, alias st
 	return nil
 }
 
-// requireUserPass returns a FixableByHuman error if cred is missing
-// either username or password. Used by host:port drivers that auth via
-// user/pass (pg, cockroachdb, mysql, mariadb, mssql).
-func requireUserPass(cred *credential.Credential, label string) error {
-	if cred == nil || cred.Username == "" || cred.Password == "" {
-		return errors.New(label+" requires a credential.", errors.FixableByHuman)
-	}
-	return nil
+// auth is what a stored connection authenticates with. Secret is the
+// password for user/password drivers and the token for token drivers.
+type auth struct {
+	Username string
+	Secret   string
 }
 
-// requirePassword returns a FixableByHuman error if cred has no
-// password component. Used by token-only drivers (snowflake PAT). The
-// caller supplies the full message because token wording varies.
-func requirePassword(cred *credential.Credential, message string) error {
-	if cred == nil || cred.Password == "" {
-		return errors.New(message, errors.FixableByHuman)
+// authFor turns a credential into what the driver's kind of authentication
+// needs, or says what is missing. It is the one place that knows which shapes
+// of credential a driver accepts.
+func authFor(d driver.Driver, cred *credential.Credential) (auth, error) {
+	info := driver.Lookup(d)
+	switch info.Credential {
+	case driver.CredentialUserPass:
+		if cred == nil || cred.Username == "" || cred.Password == "" {
+			return auth{}, errors.New(info.DisplayLabel+" requires a credential.", errors.FixableByHuman)
+		}
+		return auth{Username: cred.Username, Secret: cred.Password}, nil
+	case driver.CredentialToken:
+		if cred == nil || cred.Password == "" {
+			return auth{}, errors.New(info.DisplayLabel+" requires a PAT credential.", errors.FixableByHuman)
+		}
+		return auth{Secret: cred.Password}, nil
 	}
-	return nil
+	return auth{}, nil
 }

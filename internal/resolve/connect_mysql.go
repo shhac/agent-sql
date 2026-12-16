@@ -2,7 +2,6 @@ package resolve
 
 import (
 	"github.com/shhac/agent-sql/internal/config"
-	"github.com/shhac/agent-sql/internal/credential"
 	"github.com/shhac/agent-sql/internal/driver"
 	"github.com/shhac/agent-sql/internal/driver/mysql"
 )
@@ -26,19 +25,16 @@ func connectMysqlLikeURL(d driver.Driver, connStr string) (driver.Connection, er
 }
 
 // connectMysqlLikeConfig connects to a stored mysql or mariadb connection.
-func connectMysqlLikeConfig(d driver.Driver, conn *config.Connection, cred *credential.Credential, readonly bool) (driver.Connection, error) {
+func connectMysqlLikeConfig(d driver.Driver, conn *config.Connection, creds auth, readonly bool) (driver.Connection, error) {
 	info := driver.Lookup(d)
 	variant := "mysql"
 	if d == driver.DriverMariaDB {
 		variant = "mariadb"
 	}
-	if err := requireUserPass(cred, info.DisplayLabel); err != nil {
-		return nil, err
-	}
 	return mysql.Connect(mysql.Opts{
 		Host: orStr(conn.Host, "localhost"), Port: orInt(conn.Port, info.DefaultPort),
 		Database: orStr(conn.Database, info.DefaultDB),
-		Username: cred.Username, Password: cred.Password,
+		Username: creds.Username, Password: creds.Secret,
 		Readonly: readonly, Variant: variant,
 		Options: conn.Options,
 	})

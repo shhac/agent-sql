@@ -4,7 +4,6 @@ import (
 	"os"
 
 	"github.com/shhac/agent-sql/internal/config"
-	"github.com/shhac/agent-sql/internal/credential"
 	"github.com/shhac/agent-sql/internal/driver"
 	"github.com/shhac/agent-sql/internal/driver/snowflake"
 	"github.com/shhac/agent-sql/internal/errors"
@@ -33,14 +32,11 @@ func connectSnowflakeURL(connStr string) (driver.Connection, error) {
 
 // connectSnowflakeConfig connects to a stored snowflake connection. The
 // PAT is stored as the credential password.
-func connectSnowflakeConfig(conn *config.Connection, cred *credential.Credential, readonly bool) (driver.Connection, error) {
-	if err := requirePassword(cred, "Snowflake requires a PAT credential."); err != nil {
-		return nil, err
-	}
+func connectSnowflakeConfig(conn *config.Connection, creds auth, readonly bool) (driver.Connection, error) {
 	return snowflake.Connect(snowflake.Opts{
 		Account: conn.Account, Database: conn.Database, Schema: conn.Schema,
 		Warehouse: conn.Warehouse, Role: conn.Role,
-		Token: cred.Password, Readonly: readonly,
+		Token: creds.Secret, Readonly: readonly,
 		Options: conn.Options,
 	})
 }

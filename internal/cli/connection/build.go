@@ -19,7 +19,7 @@ func validateCredentialRef(credName string) error {
 	if credName == "" {
 		return nil
 	}
-	if cred := credential.Get(credName); cred != nil {
+	if credential.Exists(credName) {
 		return nil
 	}
 	names := credential.List()

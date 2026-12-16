@@ -143,6 +143,8 @@ A native popup appears (macOS osascript, Linux zenity/kdialog, Windows Win32 dia
 
 If `--form` cannot run (SSH, headless CI), the CLI fails with `fixable_by="human"` and a hint pointing to the non-interactive `--password <secret>` flow for users who can run it locally.
 
+Secrets go to the OS keychain when one is available, and to `credentials.json` in plaintext (with a notice) when none is. A locked keychain is not worked around: `credential add`, `credential remove`, and any command that needs the credential fail with `fixable_by="human"` until it is unlocked, rather than writing the secret to disk or sending a placeholder as the password.
+
 ### 2. Explore schema
 
 ```bash
