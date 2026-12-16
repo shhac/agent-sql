@@ -100,7 +100,7 @@ func registerRun(parent *cobra.Command, globals func() *shared.GlobalFlags) {
 			g := globals()
 			ctx, cancel := shared.MakeContext(g.TimeoutMS)
 			defer cancel()
-			drv, err := resolve.Resolve(ctx, resolve.Opts{Connection: g.Connection, Write: write, Timeout: g.TimeoutMS})
+			drv, err := resolve.Resolve(ctx, resolve.Opts{Connection: g.Connection, Write: write})
 			if err != nil {
 				return err
 			}

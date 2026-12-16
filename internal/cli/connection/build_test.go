@@ -10,6 +10,7 @@
 package connection
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -225,5 +226,41 @@ func TestBuildConnectionFromAddArgsBadOptionFlag(t *testing.T) {
 	})
 	if err == nil {
 		t.Fatal("expected error for malformed --option flag")
+	}
+}
+
+// update --url has to move the connection, not just relabel it: host, port
+// and database are what a query connects to.
+func TestUpdateURLRetargetsTheConnection(t *testing.T) {
+	tests := []struct {
+		name     string
+		in       updateInputs
+		changed  map[string]bool
+		host     string
+		port     int
+		database string
+	}{
+		{"url alone", updateInputs{URL: "postgres://new.example:6543/app"}, map[string]bool{"url": true}, "new.example", 6543, "app"},
+		{"url without a port clears the old one", updateInputs{URL: "postgres://new.example/app"}, map[string]bool{"url": true}, "new.example", 0, "app"},
+		{"an explicit host flag wins", updateInputs{URL: "postgres://new.example:6543/app", Host: "pinned"},
+			map[string]bool{"url": true, "host": true}, "pinned", 6543, "app"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			existing := config.Connection{Driver: "pg", Host: "old.example", Port: 5432, Database: "legacy", Credential: "c"}
+			updated, _, err := buildConnectionUpdates(&existing, tt.in, tt.changed)
+			if err != nil {
+				t.Fatalf("buildConnectionUpdates: %v", err)
+			}
+			if existing.Host != tt.host || existing.Port != tt.port || existing.Database != tt.database {
+				t.Errorf("target = %s:%d/%s, want %s:%d/%s", existing.Host, existing.Port, existing.Database, tt.host, tt.port, tt.database)
+			}
+			if host, _, _ := existing.Target(); host != tt.host {
+				t.Errorf("Target() host = %q, want %q", host, tt.host)
+			}
+			if !slices.Contains(updated, "url") {
+				t.Errorf("updated = %v, want url reported", updated)
+			}
+		})
 	}
 }

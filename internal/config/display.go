@@ -4,7 +4,6 @@ import (
 	"net/url"
 	"sort"
 	"strconv"
-	"strings"
 
 	"github.com/shhac/agent-sql/internal/driver"
 )
@@ -68,7 +67,7 @@ func (c Connection) AsReceipt(alias string, isDefault bool) map[string]any {
 func (c Connection) displayBase() string {
 	info := c.driverInfo()
 	if info.HostPort {
-		host, port, db := effectiveHostPortDB(c, c.Driver)
+		host, port, db := c.Target()
 		return hostPortDBURL(info.Scheme, host, port, db)
 	}
 	switch c.Driver {
@@ -117,52 +116,26 @@ func optionsQueryString(opts map[string]string) string {
 	return v.Encode()
 }
 
-// defaultPort returns the connect-time default port for a host:port-style
-// driver. Reads from the driver registry (single source of truth).
-func defaultPort(d string) int {
-	return driver.Lookup(driver.Driver(d)).DefaultPort
-}
-
-// parseURLFallback extracts host/port/database from a URL string, returning
-// zero values when the URL is empty or unparseable. Used as a fallback for
-// stored connections that have only a URL field populated.
-func parseURLFallback(rawURL string) (host string, port int, db string) {
-	if rawURL == "" {
-		return "", 0, ""
-	}
-	u, err := url.Parse(rawURL)
-	if err != nil {
-		return "", 0, ""
-	}
-	host = u.Hostname()
-	if p := u.Port(); p != "" {
-		if n, parseErr := strconv.Atoi(p); parseErr == nil {
-			port = n
-		}
-	}
-	db = strings.TrimPrefix(u.Path, "/")
-	return
-}
-
-// effectiveHostPortDB resolves host/port/database for display in three
-// composable steps: stored fields → URL fallback → driver default port.
-// All in-memory; never written back.
-func effectiveHostPortDB(c Connection, driver string) (string, int, string) {
-	host, port, db := c.Host, c.Port, c.Database
+// Target is where a host:port connection points: the stored fields, with any
+// that are missing read from the stored URL, and the driver's default port.
+// Display and connect both call it, so a listing shows what a query will reach.
+func (c Connection) Target() (host string, port int, database string) {
+	host, port, database = c.Host, c.Port, c.Database
 	if host == "" {
-		fbHost, fbPort, fbDB := parseURLFallback(c.URL)
-		host = fbHost
-		if port == 0 {
-			port = fbPort
-		}
-		if db == "" {
-			db = fbDB
+		if u, err := driver.ParseHostURL(c.URL); err == nil {
+			host = u.Host
+			if port == 0 {
+				port, _ = strconv.Atoi(u.Port)
+			}
+			if database == "" {
+				database = u.Database
+			}
 		}
 	}
 	if port == 0 {
-		port = defaultPort(driver)
+		port = c.driverInfo().DefaultPort
 	}
-	return host, port, db
+	return host, port, database
 }
 
 // EffectiveHost returns the connection's host for display, derived the same
@@ -171,7 +144,7 @@ func effectiveHostPortDB(c Connection, driver string) (string, int, string) {
 // the account identifier.
 func (c Connection) EffectiveHost() string {
 	if c.driverInfo().HostPort {
-		host, _, _ := effectiveHostPortDB(c, c.Driver)
+		host, _, _ := c.Target()
 		return host
 	}
 	if c.Driver == "snowflake" {
@@ -185,7 +158,7 @@ func (c Connection) EffectiveHost() string {
 // drivers without a port (sqlite, duckdb, snowflake).
 func (c Connection) EffectivePort() int {
 	if c.driverInfo().HostPort {
-		_, port, _ := effectiveHostPortDB(c, c.Driver)
+		_, port, _ := c.Target()
 		return port
 	}
 	return 0

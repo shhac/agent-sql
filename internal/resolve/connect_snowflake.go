@@ -1,6 +1,7 @@
 package resolve
 
 import (
+	"context"
 	"os"
 
 	"github.com/shhac/agent-sql/internal/config"
@@ -13,7 +14,7 @@ import (
 // token comes from AGENT_SQL_SNOWFLAKE_TOKEN -- ad-hoc URLs cannot
 // embed the token because Snowflake URLs don't have a userinfo slot
 // in our grammar.
-func connectSnowflakeURL(connStr string) (driver.Connection, error) {
+func connectSnowflakeURL(_ context.Context, _ driver.Driver, connStr string) (driver.Connection, error) {
 	token := os.Getenv("AGENT_SQL_SNOWFLAKE_TOKEN")
 	if token == "" {
 		return nil, errors.New("Ad-hoc Snowflake connections require AGENT_SQL_SNOWFLAKE_TOKEN.", errors.FixableByHuman)
@@ -30,9 +31,9 @@ func connectSnowflakeURL(connStr string) (driver.Connection, error) {
 	})
 }
 
-// connectSnowflakeConfig connects to a stored snowflake connection. The
+// connectSnowflakeStored connects to a stored snowflake connection. The
 // PAT is stored as the credential password.
-func connectSnowflakeConfig(conn *config.Connection, creds auth, readonly bool) (driver.Connection, error) {
+func connectSnowflakeStored(_ context.Context, conn *config.Connection, creds auth, readonly bool) (driver.Connection, error) {
 	return snowflake.Connect(snowflake.Opts{
 		Account: conn.Account, Database: conn.Database, Schema: conn.Schema,
 		Warehouse: conn.Warehouse, Role: conn.Role,

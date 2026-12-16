@@ -166,3 +166,19 @@ func TestStoredConnectionLookup(t *testing.T) {
 		}
 	})
 }
+
+// A driver with no row here compiles and fails only when someone uses it.
+func TestEveryDriverHasAConnectorAndARegistryEntry(t *testing.T) {
+	for _, d := range driver.AllDrivers {
+		c, ok := connectors[d]
+		if !ok || c.adHoc == nil || c.stored == nil {
+			t.Errorf("driver %q has no complete connector", d)
+		}
+		if _, ok := driver.Registry[d]; !ok {
+			t.Errorf("driver %q has no registry entry", d)
+		}
+	}
+	if len(connectors) != len(driver.AllDrivers) {
+		t.Errorf("connectors has %d rows for %d drivers", len(connectors), len(driver.AllDrivers))
+	}
+}

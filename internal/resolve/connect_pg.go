@@ -1,6 +1,7 @@
 package resolve
 
 import (
+	"cmp"
 	"context"
 
 	"github.com/shhac/agent-sql/internal/config"
@@ -8,13 +9,20 @@ import (
 	"github.com/shhac/agent-sql/internal/driver/pg"
 )
 
-// connectPgLikeConfig connects to a stored pg or cockroachdb connection.
-// pgx accepts both as URL form, so the two drivers share one path.
-func connectPgLikeConfig(ctx context.Context, d driver.Driver, conn *config.Connection, creds auth, readonly bool) (driver.Connection, error) {
-	info := driver.Lookup(d)
+// connectPgURL connects from an ad-hoc postgres:// or cockroachdb:// URL. The
+// URL goes to pgx whole, which reads far more of it than host and port
+// (multiple hosts, passfile, service files).
+func connectPgURL(ctx context.Context, _ driver.Driver, connStr string) (driver.Connection, error) {
+	return pg.ConnectURL(ctx, connStr, true)
+}
+
+// connectPgStored connects to a stored pg or cockroachdb connection. Both
+// speak the PostgreSQL wire protocol; only their defaults differ.
+func connectPgStored(ctx context.Context, conn *config.Connection, creds auth, readonly bool) (driver.Connection, error) {
+	host, port, database := conn.Target()
 	return pg.Connect(ctx, pg.Opts{
-		Host: orStr(conn.Host, "localhost"), Port: orInt(conn.Port, info.DefaultPort),
-		Database: orStr(conn.Database, info.DefaultDB),
+		Host: cmp.Or(host, "localhost"), Port: port,
+		Database: cmp.Or(database, driver.Lookup(driver.Driver(conn.Driver)).DefaultDB),
 		Username: creds.Username, Password: creds.Secret, Readonly: readonly,
 		Options: conn.Options,
 	})

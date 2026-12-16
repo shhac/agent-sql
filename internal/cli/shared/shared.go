@@ -38,7 +38,7 @@ func WithConnection(conn string, timeout int, fn func(ctx context.Context, drv d
 	ctx, cancel := MakeContext(timeout)
 	defer cancel()
 
-	drv, err := resolve.Resolve(ctx, resolve.Opts{Connection: conn, Timeout: timeout})
+	drv, err := resolve.Resolve(ctx, resolve.Opts{Connection: conn})
 	if err != nil {
 		return err
 	}

@@ -193,23 +193,11 @@ func parseSnowflakeURL(connStr string) parsedConnString {
 }
 
 func parseGenericURL(connStr string) parsedConnString {
-	p := parsedConnString{URL: connStr}
-	u, err := url.Parse(connStr)
+	u, err := driver.ParseHostURL(connStr)
 	if err != nil {
-		// Malformed URL: leave host/port/db/options empty, keep raw URL
-		// stored. The driver will surface the parse error at connect time.
-		return p
+		// Reported when the URL is checked for embedded credentials, which
+		// refuses anything it cannot parse.
+		return parsedConnString{URL: connStr}
 	}
-	p.Host = u.Hostname()
-	p.Port = u.Port()
-	p.Database = strings.TrimPrefix(u.Path, "/")
-	if q := u.Query(); len(q) > 0 {
-		p.Options = make(map[string]string, len(q))
-		for k, vs := range q {
-			if len(vs) > 0 {
-				p.Options[k] = vs[0]
-			}
-		}
-	}
-	return p
+	return parsedConnString{URL: connStr, Host: u.Host, Port: u.Port, Database: u.Database, Options: u.Options}
 }

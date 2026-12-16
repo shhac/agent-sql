@@ -86,10 +86,9 @@ internal/
     detect.go                 # URL scheme and file extension detection
     guard.go                  # Keyword-based read-only guard (shared by PG, MSSQL)
     helpers.go / sqlrows.go   # ScanAllRows, SQLRowsIterator, SplitSchemaTable
+    hosturl.go                # ParseHostURL — the one host:port URL grammar (store, display, connect)
     pg/                       # PostgreSQL (pgx) — also used by CockroachDB
-    cockroachdb/              # Thin wrapper over pg (port 26257, db defaultdb)
     mysql/                    # MySQL (go-sql-driver/mysql) — also used by MariaDB
-    mariadb/                  # Thin wrapper over mysql (max_statement_time)
     sqlite/                   # SQLite (modernc.org/sqlite, pure Go)
     duckdb/                   # DuckDB (subprocess — spawns duckdb CLI with NDJSON output)
     snowflake/                # Snowflake (HTTP REST API v2)
@@ -104,8 +103,10 @@ internal/
 
   resolve/                    # alias / URL / file → driver.Connection (the dispatch hub)
     resolve.go                # top-level Resolve dispatch
-    policy.go                 # write-permission, credential-required helpers
-    urlparse.go               # genericURL struct, parseGenericURL, parsePort
+    connectors.go             # per-driver table: ad-hoc URL connect + stored connect
+    policy.go                 # write permission; authFor turns a credential into what
+                              # the driver's CredentialKind needs
+    urlparse.go               # parseAdHocURL (localhost default, error policy), parsePort
     connect_pg.go             # pg/cockroachdb stored connect
     connect_mysql.go          # mysql/mariadb URL + stored connect
     connect_snowflake.go      # snowflake URL + stored connect
@@ -115,7 +116,9 @@ internal/
   config/                     # Config file I/O + display rendering
     config.go                 # types, JSON I/O, settings get/set
     display.go                # DisplayURL, AsReceipt, EffectiveHost/Port; reads driver.Registry
-  credential/                 # Credential storage (Keychain on macOS, file fallback)
+  credential/                 # Credential storage: indexEntry (credentials.json),
+                              # keychainSecret (one keychain item per credential),
+                              # Credential (resolved). OS keychain, file fallback.
   output/                     # ResultWriter interface; NDJSON/JSON/YAML/CSV formatters
                               # (routed through lib-agent-output's funnel: colour,
                               # HTML-escaping off); PrintResult/PrintList (family
@@ -139,7 +142,11 @@ internal/
 - **Connection options**: per-driver knobs (sslmode, parseTime, encrypt, _journal_mode, query_tag, …) flow from URL query strings or repeated `--option k=v` flags into `Connection.Options`, then through to the driver lib via its native option-handling (pgx URL, gomysql.ParseDSN, sqlite URI, go-mssqldb URL, snowflake session params, duckdb SET prelude). Pass-through: the underlying driver lib is the source of truth for valid keys.
 - **Embedded credentials**: stored connection URLs reject `user:pass@` at add/update time (config is plaintext on disk). Ad-hoc `-c <url>` preserves embedded creds because they're per-process and never written.
 - **Keyword guard**: Shared read-only guard for PG and MSSQL. Blocks statements starting with INSERT, UPDATE, DELETE, CREATE, ALTER, DROP, TRUNCATE, MERGE, GRANT, REVOKE. PG also uses server-side `BEGIN READ ONLY`.
-- **Thin wrappers**: CockroachDB wraps PG (different defaults). MariaDB wraps MySQL (different timeout syntax).
+- **Shared drivers**: CockroachDB uses the pg driver and MariaDB the mysql driver. They have no package of their own: a Registry entry gives each its defaults, a `connectors` row points it at the shared connect functions, and the driver name is passed to mysql as its variant (MariaDB spells its statement timeout differently).
+- **Connection target**: `config.Connection.Target()` is where a host:port connection points (stored fields, then the stored URL, then the default port). Display and connect both call it. `driver.ParseHostURL` is the only parser of that URL grammar.
+- **Credential failure contract**: `credential.Get` returns an error, never a placeholder, when a keychain-held secret cannot be read (locked, absent, missing, corrupt). `Store` refuses a locked keychain rather than writing plaintext; `Remove` keeps the index entry when the secret could not be deleted. The `__KEYCHAIN__` sentinel never leaves the package. Both stored shapes are pinned by `TestStoredShapes`.
+- **Stored URLs fail closed**: a `scheme://` string that does not parse is refused at `connection add`/`update`, because an unescaped character in an embedded password is what usually breaks it. A scheme decides before a file extension does.
+- **Tests and the keychain**: any test that stores a credential calls `testutil.IsolateConfig(t)`, which sets `AGENT_SQL_NO_KEYCHAIN=1`. Without it the test writes to the developer's real keychain.
 
 ## Releasing
 
@@ -174,8 +181,8 @@ metadata; the per-driver wiring follows the canonical file shape.
 
 **Resolve dispatch:**
 - [ ] `internal/resolve/connect_<name>.go` — connect-time wiring (one file per driver)
-- [ ] `internal/resolve/resolve.go` — add a case in connectFromURL and connectFromConfig
-- [ ] `internal/resolve/connect_<name>.go` calls into `requireUserPass` / `requirePassword` (policy.go)
+- [ ] `internal/resolve/connectors.go` — add the driver's row (a test fails until every driver has one)
+- [ ] `internal/resolve/policy.go` — `authFor` already covers the Registry's `Credential` kinds; extend it only for a new kind
 
 **CLI text (every place that lists drivers):**
 - [ ] `internal/cli/connection/add.go` — `--driver` flag description

@@ -27,7 +27,6 @@ func registerRunCommand(root *cobra.Command, g *GlobalFlags) {
 			drv, err := resolve.Resolve(ctx, resolve.Opts{
 				Connection: g.Connection,
 				Write:      write,
-				Timeout:    g.TimeoutMS,
 			})
 			if err != nil {
 				return err

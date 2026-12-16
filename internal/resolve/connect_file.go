@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
+	"github.com/shhac/agent-sql/internal/config"
 	"github.com/shhac/agent-sql/internal/driver"
 	"github.com/shhac/agent-sql/internal/driver/duckdb"
 	"github.com/shhac/agent-sql/internal/driver/sqlite"
@@ -40,4 +42,28 @@ func connectDuckDbAdHoc(ctx context.Context, path string) (driver.Connection, er
 		dbPath = p
 	}
 	return duckdb.Connect(ctx, duckdb.Opts{Path: dbPath, Readonly: true})
+}
+
+func connectSqliteURL(ctx context.Context, _ driver.Driver, connStr string) (driver.Connection, error) {
+	return connectSqliteAdHoc(ctx, strings.TrimPrefix(connStr, "sqlite://"), false)
+}
+
+func connectDuckDbURL(ctx context.Context, _ driver.Driver, connStr string) (driver.Connection, error) {
+	return connectDuckDbAdHoc(ctx, strings.TrimPrefix(connStr, "duckdb://"))
+}
+
+func connectSqliteStored(_ context.Context, conn *config.Connection, _ auth, readonly bool) (driver.Connection, error) {
+	path := resolveFilePath(conn, "sqlite://")
+	if path == "" {
+		return nil, errors.New("SQLite connection requires a path.", errors.FixableByAgent)
+	}
+	return sqlite.Connect(sqlite.Opts{Path: path, Readonly: readonly, Options: conn.Options})
+}
+
+func connectDuckDbStored(ctx context.Context, conn *config.Connection, _ auth, readonly bool) (driver.Connection, error) {
+	path := resolveFilePath(conn, "duckdb://")
+	if path == "" {
+		return nil, errors.New("DuckDB connection requires a path.", errors.FixableByAgent)
+	}
+	return duckdb.Connect(ctx, duckdb.Opts{Path: path, Readonly: readonly, Options: conn.Options})
 }

@@ -211,7 +211,7 @@ func TestResolveFilePathPrefersPathOverURL(t *testing.T) {
 // (e.g. postgres:///mydb) gets host="localhost" -- this is necessary
 // for backward compatibility with libpq-style URLs.
 func TestParseGenericURLLocalhostFallback(t *testing.T) {
-	u, err := parseGenericURL("postgres:///mydb")
+	u, err := parseAdHocURL("postgres:///mydb")
 	if err != nil {
 		t.Fatalf("err: %v", err)
 	}
@@ -273,9 +273,9 @@ func TestParseGenericURL(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			u, err := parseGenericURL(tt.url)
+			u, err := parseAdHocURL(tt.url)
 			if err != nil {
-				t.Fatalf("parseGenericURL() error = %v", err)
+				t.Fatalf("parseAdHocURL() error = %v", err)
 			}
 			if u.Host != tt.wantHost {
 				t.Errorf("Host = %q, want %q", u.Host, tt.wantHost)
@@ -299,9 +299,9 @@ func TestParseGenericURL(t *testing.T) {
 // TestParseGenericURLOptions confirms ad-hoc URL query params land in
 // Options for pass-through to drivers.
 func TestParseGenericURLOptions(t *testing.T) {
-	u, err := parseGenericURL("mysql://u:p@h:3306/db?parseTime=true&tls=skip-verify")
+	u, err := parseAdHocURL("mysql://u:p@h:3306/db?parseTime=true&tls=skip-verify")
 	if err != nil {
-		t.Fatalf("parseGenericURL() error = %v", err)
+		t.Fatalf("parseAdHocURL() error = %v", err)
 	}
 	if u.Options["parseTime"] != "true" {
 		t.Errorf("Options[parseTime] = %q, want true", u.Options["parseTime"])
@@ -314,7 +314,7 @@ func TestParseGenericURLOptions(t *testing.T) {
 // TestParseGenericURLMalformedReturnsError confirms a malformed URL no
 // longer silently dials localhost (was the previous bug).
 func TestParseGenericURLMalformedReturnsError(t *testing.T) {
-	_, err := parseGenericURL("postgres://[invalid")
+	_, err := parseAdHocURL("postgres://[invalid")
 	if err == nil {
 		t.Fatal("expected error for malformed URL")
 	}
@@ -338,48 +338,6 @@ func TestParsePort(t *testing.T) {
 			got := parsePort(tt.s, tt.def)
 			if got != tt.want {
 				t.Errorf("parsePort(%q, %d) = %d, want %d", tt.s, tt.def, got, tt.want)
-			}
-		})
-	}
-}
-
-func TestOrStr(t *testing.T) {
-	tests := []struct {
-		name string
-		val  string
-		def  string
-		want string
-	}{
-		{"non-empty returns val", "hello", "default", "hello"},
-		{"empty returns default", "", "default", "default"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := orStr(tt.val, tt.def)
-			if got != tt.want {
-				t.Errorf("orStr(%q, %q) = %q, want %q", tt.val, tt.def, got, tt.want)
-			}
-		})
-	}
-}
-
-func TestOrInt(t *testing.T) {
-	tests := []struct {
-		name string
-		val  int
-		def  int
-		want int
-	}{
-		{"non-zero returns val", 5432, 3306, 5432},
-		{"zero returns default", 0, 3306, 3306},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := orInt(tt.val, tt.def)
-			if got != tt.want {
-				t.Errorf("orInt(%d, %d) = %d, want %d", tt.val, tt.def, got, tt.want)
 			}
 		})
 	}

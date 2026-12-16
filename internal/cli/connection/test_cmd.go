@@ -37,7 +37,7 @@ func registerTest(parent *cobra.Command, globals func() *shared.GlobalFlags) {
 				defer cancel()
 			}
 
-			drv, err := resolve.Resolve(ctx, resolve.Opts{Connection: connAlias, Timeout: timeout})
+			drv, err := resolve.Resolve(ctx, resolve.Opts{Connection: connAlias})
 			if err != nil {
 				return err
 			}

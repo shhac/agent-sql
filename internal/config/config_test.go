@@ -498,3 +498,31 @@ func TestCorruptJSONReturnsDefaultConfig(t *testing.T) {
 		t.Errorf("expected 0 connections for corrupt JSON, got %d", len(cfg.Connections))
 	}
 }
+
+// Target is what both `connection list` and a query use, so the two cannot
+// disagree about where a stored connection points.
+func TestConnectionTarget(t *testing.T) {
+	tests := []struct {
+		name     string
+		conn     Connection
+		host     string
+		port     int
+		database string
+	}{
+		{"stored fields", Connection{Driver: "pg", Host: "h", Port: 6000, Database: "d"}, "h", 6000, "d"},
+		{"default port", Connection{Driver: "mysql", Host: "h"}, "h", 3306, ""},
+		{"url only", Connection{Driver: "pg", URL: "postgres://u.example:6543/app"}, "u.example", 6543, "app"},
+		{"url without a port", Connection{Driver: "mssql", URL: "mssql://sqlhost/prod"}, "sqlhost", 1433, "prod"},
+		{"stored host wins over the url", Connection{Driver: "pg", Host: "h", URL: "postgres://other:1/x"}, "h", 5432, ""},
+		{"nothing set", Connection{Driver: "pg"}, "", 5432, ""},
+		{"an unparseable url", Connection{Driver: "pg", URL: "postgres://[bad"}, "", 5432, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			host, port, database := tt.conn.Target()
+			if host != tt.host || port != tt.port || database != tt.database {
+				t.Errorf("Target() = %q, %d, %q; want %q, %d, %q", host, port, database, tt.host, tt.port, tt.database)
+			}
+		})
+	}
+}

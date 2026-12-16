@@ -8,6 +8,7 @@ import (
 
 	"github.com/shhac/agent-sql/internal/config"
 	"github.com/shhac/agent-sql/internal/credential"
+	"github.com/shhac/agent-sql/internal/driver"
 	agenterrors "github.com/shhac/agent-sql/internal/errors"
 )
 
@@ -88,6 +89,7 @@ func buildConnectionUpdates(existing *config.Connection, in updateInputs, change
 		if w != "" {
 			warnings = append(warnings, w)
 		}
+		retargetFromURL(existing, changed)
 		updated = append(updated, "url")
 	}
 	if changed["path"] {
@@ -110,6 +112,27 @@ func buildConnectionUpdates(existing *config.Connection, in updateInputs, change
 		updated = append(updated, "options")
 	}
 	return updated, warnings, nil
+}
+
+// retargetFromURL points a host:port connection at its new URL. The stored
+// host, port and database are what a query connects to, so leaving them as
+// they were would make `update --url` change the listing's url field and
+// nothing else. A field given its own flag in the same command keeps that
+// value.
+func retargetFromURL(existing *config.Connection, changed map[string]bool) {
+	u, err := driver.ParseHostURL(existing.URL)
+	if err != nil || !driver.Lookup(driver.DetectDriverFromURL(existing.URL)).HostPort {
+		return
+	}
+	if !changed["host"] {
+		existing.Host = u.Host
+	}
+	if !changed["port"] {
+		existing.Port, _ = strconv.Atoi(u.Port)
+	}
+	if !changed["database"] {
+		existing.Database = u.Database
+	}
 }
 
 // applyOptionUpdates mutates existing.Options based on `--clear-options`
