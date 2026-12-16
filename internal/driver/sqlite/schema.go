@@ -1,8 +1,10 @@
 package sqlite
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/shhac/agent-sql/internal/driver"
@@ -35,33 +37,21 @@ func (c *sqliteConn) GetTables(ctx context.Context, includeSystem bool) ([]drive
 }
 
 func (c *sqliteConn) DescribeTable(ctx context.Context, table string) ([]driver.ColumnInfo, error) {
-	rows, err := c.db.QueryContext(ctx, fmt.Sprintf("PRAGMA table_info(%s)", c.QuoteIdent(table)))
+	info, err := c.tableInfo(ctx, table)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = rows.Close() }()
-
 	var columns []driver.ColumnInfo
-	for rows.Next() {
-		var cid int
-		var name, typ string
-		var notnull, pk int
-		var dflt *string
-		if err := rows.Scan(&cid, &name, &typ, &notnull, &dflt, &pk); err != nil {
-			return nil, err
-		}
-		col := driver.ColumnInfo{
-			Name:       name,
-			Type:       typ,
-			Nullable:   notnull == 0 && pk == 0,
-			PrimaryKey: pk > 0,
-		}
-		if dflt != nil {
-			col.DefaultValue = *dflt
-		}
-		columns = append(columns, col)
+	for _, col := range info {
+		columns = append(columns, driver.ColumnInfo{
+			Name:         col.name,
+			Type:         col.typ,
+			Nullable:     !col.notNull && col.pk == 0,
+			PrimaryKey:   col.pk > 0,
+			DefaultValue: col.dflt,
+		})
 	}
-	return columns, rows.Err()
+	return columns, nil
 }
 
 func (c *sqliteConn) GetIndexes(ctx context.Context, table string) ([]driver.IndexInfo, error) {
@@ -72,51 +62,16 @@ func (c *sqliteConn) GetIndexes(ctx context.Context, table string) ([]driver.Ind
 
 	var indexes []driver.IndexInfo
 	for _, tbl := range tables {
-		idxRows, err := c.db.QueryContext(ctx, fmt.Sprintf("PRAGMA index_list(%s)", c.QuoteIdent(tbl)))
+		entries, err := c.indexList(ctx, tbl)
 		if err != nil {
 			return nil, err
 		}
-
-		type idxEntry struct {
-			name   string
-			unique bool
-		}
-		var entries []idxEntry
-		for idxRows.Next() {
-			var seq int
-			var name, origin string
-			var unique, partial int
-			if err := idxRows.Scan(&seq, &name, &unique, &origin, &partial); err != nil {
-				_ = idxRows.Close()
-				return nil, err
-			}
-			entries = append(entries, idxEntry{name: name, unique: unique == 1})
-		}
-		_ = idxRows.Close()
-
 		for _, entry := range entries {
-			colRows, err := c.db.QueryContext(ctx, fmt.Sprintf("PRAGMA index_info(%s)", c.QuoteIdent(entry.name)))
+			cols, err := c.indexColumns(ctx, entry.name)
 			if err != nil {
 				return nil, err
 			}
-			var cols []string
-			for colRows.Next() {
-				var seqno, cid int
-				var colName string
-				if err := colRows.Scan(&seqno, &cid, &colName); err != nil {
-					_ = colRows.Close()
-					return nil, err
-				}
-				cols = append(cols, colName)
-			}
-			_ = colRows.Close()
-
-			indexes = append(indexes, driver.IndexInfo{
-				Name:    entry.name,
-				Table:   tbl,
-				Columns: cols,
-				Unique:  entry.unique,
-			})
+			indexes = append(indexes, driver.IndexInfo{Name: entry.name, Table: tbl, Columns: cols, Unique: entry.unique})
 		}
 	}
 	return indexes, nil
@@ -129,9 +84,7 @@ func (c *sqliteConn) GetConstraints(ctx context.Context, table string) ([]driver
 	}
 
 	var constraints []driver.ConstraintInfo
-
 	for _, tbl := range tables {
-		// Primary keys
 		pkCols, err := c.primaryKeyCols(ctx, tbl)
 		if err != nil {
 			return nil, err
@@ -145,130 +98,43 @@ func (c *sqliteConn) GetConstraints(ctx context.Context, table string) ([]driver
 			})
 		}
 
-		// Foreign keys
-		fkRows, err := c.db.QueryContext(ctx, fmt.Sprintf("PRAGMA foreign_key_list(%s)", c.QuoteIdent(tbl)))
+		foreignKeys, err := c.foreignKeys(ctx, tbl)
 		if err != nil {
 			return nil, err
 		}
-		for fkRows.Next() {
-			var id, seq int
-			var refTable, from, to, onUpdate, onDelete, match string
-			if err := fkRows.Scan(&id, &seq, &refTable, &from, &to, &onUpdate, &onDelete, &match); err != nil {
-				_ = fkRows.Close()
-				return nil, err
-			}
-			constraints = append(constraints, driver.ConstraintInfo{
-				Name:              fmt.Sprintf("%s_%s_fkey", tbl, from),
-				Table:             tbl,
-				Type:              driver.ConstraintForeignKey,
-				Columns:           []string{from},
-				ReferencedTable:   refTable,
-				ReferencedColumns: []string{to},
-			})
-		}
-		_ = fkRows.Close()
+		constraints = append(constraints, foreignKeys...)
 
-		// Unique constraints (from indexes)
-		idxRows, err := c.db.QueryContext(ctx, fmt.Sprintf("PRAGMA index_list(%s)", c.QuoteIdent(tbl)))
+		unique, err := c.uniqueConstraints(ctx, tbl)
 		if err != nil {
 			return nil, err
 		}
-		type idxEntry struct {
-			name   string
-			unique int
-			origin string
-		}
-		var entries []idxEntry
-		for idxRows.Next() {
-			var e idxEntry
-			var seq, partial int
-			if err := idxRows.Scan(&seq, &e.name, &e.unique, &e.origin, &partial); err != nil {
-				_ = idxRows.Close()
-				return nil, err
-			}
-			entries = append(entries, e)
-		}
-		_ = idxRows.Close()
-
-		for _, e := range entries {
-			if e.unique == 0 || e.origin == "pk" {
-				continue
-			}
-			colRows, err := c.db.QueryContext(ctx, fmt.Sprintf("PRAGMA index_info(%s)", c.QuoteIdent(e.name)))
-			if err != nil {
-				return nil, err
-			}
-			var cols []string
-			for colRows.Next() {
-				var seqno, cid int
-				var colName string
-				if err := colRows.Scan(&seqno, &cid, &colName); err != nil {
-					_ = colRows.Close()
-					return nil, err
-				}
-				cols = append(cols, colName)
-			}
-			_ = colRows.Close()
-
-			constraints = append(constraints, driver.ConstraintInfo{
-				Name:    e.name,
-				Table:   tbl,
-				Type:    driver.ConstraintUnique,
-				Columns: cols,
-			})
-		}
+		constraints = append(constraints, unique...)
 	}
 	return constraints, nil
 }
 
 func (c *sqliteConn) SearchSchema(ctx context.Context, pattern string) (*driver.SearchResult, error) {
-	likePattern := "%" + pattern + "%"
-
-	// Search tables
-	tableRows, err := c.db.QueryContext(ctx,
-		"SELECT name FROM sqlite_master WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%' AND name LIKE ? COLLATE NOCASE",
-		likePattern)
+	tables, err := c.tablesLike(ctx, "%"+pattern+"%")
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = tableRows.Close() }()
 
-	var tables []driver.TableInfo
-	for tableRows.Next() {
-		var name string
-		if err := tableRows.Scan(&name); err != nil {
-			return nil, err
-		}
-		tables = append(tables, driver.TableInfo{Name: name})
-	}
-
-	// Search columns
 	allTables, err := c.userTableNames(ctx)
 	if err != nil {
 		return nil, err
 	}
-
 	var columns []driver.ColumnMatch
 	lowerPattern := strings.ToLower(pattern)
 	for _, tbl := range allTables {
-		colRows, err := c.db.QueryContext(ctx, fmt.Sprintf("PRAGMA table_info(%s)", c.QuoteIdent(tbl)))
+		info, err := c.tableInfo(ctx, tbl)
 		if err != nil {
 			return nil, err
 		}
-		for colRows.Next() {
-			var cid int
-			var name, typ string
-			var notnull, pk int
-			var dflt *string
-			if err := colRows.Scan(&cid, &name, &typ, &notnull, &dflt, &pk); err != nil {
-				_ = colRows.Close()
-				return nil, err
-			}
-			if strings.Contains(strings.ToLower(name), lowerPattern) {
-				columns = append(columns, driver.ColumnMatch{Table: tbl, Column: name})
+		for _, col := range info {
+			if strings.Contains(strings.ToLower(col.name), lowerPattern) {
+				columns = append(columns, driver.ColumnMatch{Table: tbl, Column: col.name})
 			}
 		}
-		_ = colRows.Close()
 	}
 
 	return &driver.SearchResult{Tables: tables, Columns: columns}, nil
@@ -315,43 +181,167 @@ func (c *sqliteConn) userTableNames(ctx context.Context) ([]string, error) {
 }
 
 func (c *sqliteConn) primaryKeyCols(ctx context.Context, table string) ([]string, error) {
+	info, err := c.tableInfo(ctx, table)
+	if err != nil {
+		return nil, err
+	}
+	keyed := slices.DeleteFunc(info, func(col pragmaColumn) bool { return col.pk == 0 })
+	// pk is the column's position within the key, not within the table.
+	slices.SortFunc(keyed, func(a, b pragmaColumn) int { return cmp.Compare(a.pk, b.pk) })
+
+	var names []string
+	for _, col := range keyed {
+		names = append(names, col.name)
+	}
+	return names, nil
+}
+
+// pragmaColumn is one row of PRAGMA table_info.
+type pragmaColumn struct {
+	name    string
+	typ     string
+	notNull bool
+	dflt    string
+	pk      int
+}
+
+func (c *sqliteConn) tableInfo(ctx context.Context, table string) ([]pragmaColumn, error) {
 	rows, err := c.db.QueryContext(ctx, fmt.Sprintf("PRAGMA table_info(%s)", c.QuoteIdent(table)))
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
 
-	type pkCol struct {
-		name string
-		pk   int
-	}
-	var pkCols []pkCol
+	var columns []pragmaColumn
 	for rows.Next() {
-		var cid int
-		var name, typ string
-		var notnull, pk int
+		var cid, notnull int
 		var dflt *string
-		if err := rows.Scan(&cid, &name, &typ, &notnull, &dflt, &pk); err != nil {
+		col := pragmaColumn{}
+		if err := rows.Scan(&cid, &col.name, &col.typ, &notnull, &dflt, &col.pk); err != nil {
 			return nil, err
 		}
-		if pk > 0 {
-			pkCols = append(pkCols, pkCol{name: name, pk: pk})
+		col.notNull = notnull != 0
+		if dflt != nil {
+			col.dflt = *dflt
 		}
+		columns = append(columns, col)
 	}
+	return columns, rows.Err()
+}
 
-	// Sort by pk order
-	result := make([]string, len(pkCols))
-	for _, p := range pkCols {
-		if p.pk-1 < len(result) {
-			result[p.pk-1] = p.name
-		}
+// pragmaIndex is one row of PRAGMA index_list. origin says how the index came
+// to exist: "c" for CREATE INDEX, "u" for a UNIQUE constraint, "pk" for a
+// primary key.
+type pragmaIndex struct {
+	name   string
+	unique bool
+	origin string
+}
+
+func (c *sqliteConn) indexList(ctx context.Context, table string) ([]pragmaIndex, error) {
+	rows, err := c.db.QueryContext(ctx, fmt.Sprintf("PRAGMA index_list(%s)", c.QuoteIdent(table)))
+	if err != nil {
+		return nil, err
 	}
-	// Filter empty entries
-	var filtered []string
-	for _, name := range result {
-		if name != "" {
-			filtered = append(filtered, name)
+	defer func() { _ = rows.Close() }()
+
+	var indexes []pragmaIndex
+	for rows.Next() {
+		var seq, unique, partial int
+		idx := pragmaIndex{}
+		if err := rows.Scan(&seq, &idx.name, &unique, &idx.origin, &partial); err != nil {
+			return nil, err
 		}
+		idx.unique = unique == 1
+		indexes = append(indexes, idx)
 	}
-	return filtered, nil
+	return indexes, rows.Err()
+}
+
+func (c *sqliteConn) indexColumns(ctx context.Context, index string) ([]string, error) {
+	rows, err := c.db.QueryContext(ctx, fmt.Sprintf("PRAGMA index_info(%s)", c.QuoteIdent(index)))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	var columns []string
+	for rows.Next() {
+		var seqno, cid int
+		var name string
+		if err := rows.Scan(&seqno, &cid, &name); err != nil {
+			return nil, err
+		}
+		columns = append(columns, name)
+	}
+	return columns, rows.Err()
+}
+
+func (c *sqliteConn) foreignKeys(ctx context.Context, table string) ([]driver.ConstraintInfo, error) {
+	rows, err := c.db.QueryContext(ctx, fmt.Sprintf("PRAGMA foreign_key_list(%s)", c.QuoteIdent(table)))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	var constraints []driver.ConstraintInfo
+	for rows.Next() {
+		var id, seq int
+		var refTable, from, to, onUpdate, onDelete, match string
+		if err := rows.Scan(&id, &seq, &refTable, &from, &to, &onUpdate, &onDelete, &match); err != nil {
+			return nil, err
+		}
+		constraints = append(constraints, driver.ConstraintInfo{
+			Name:              fmt.Sprintf("%s_%s_fkey", table, from),
+			Table:             table,
+			Type:              driver.ConstraintForeignKey,
+			Columns:           []string{from},
+			ReferencedTable:   refTable,
+			ReferencedColumns: []string{to},
+		})
+	}
+	return constraints, rows.Err()
+}
+
+// uniqueConstraints reads UNIQUE constraints off the indexes that enforce
+// them. A primary key's own index is left out; it is reported as the key.
+func (c *sqliteConn) uniqueConstraints(ctx context.Context, table string) ([]driver.ConstraintInfo, error) {
+	indexes, err := c.indexList(ctx, table)
+	if err != nil {
+		return nil, err
+	}
+	var constraints []driver.ConstraintInfo
+	for _, idx := range indexes {
+		if !idx.unique || idx.origin == "pk" {
+			continue
+		}
+		cols, err := c.indexColumns(ctx, idx.name)
+		if err != nil {
+			return nil, err
+		}
+		constraints = append(constraints, driver.ConstraintInfo{
+			Name: idx.name, Table: table, Type: driver.ConstraintUnique, Columns: cols,
+		})
+	}
+	return constraints, nil
+}
+
+func (c *sqliteConn) tablesLike(ctx context.Context, like string) ([]driver.TableInfo, error) {
+	rows, err := c.db.QueryContext(ctx,
+		"SELECT name FROM sqlite_master WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%' AND name LIKE ? COLLATE NOCASE",
+		like)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	var tables []driver.TableInfo
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		tables = append(tables, driver.TableInfo{Name: name})
+	}
+	return tables, rows.Err()
 }
