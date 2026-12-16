@@ -4,16 +4,16 @@ import (
 	"bytes"
 	"io"
 	"os"
-	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/spf13/cobra"
 
-	"github.com/shhac/agent-sql/internal/cli/shared"
-	"github.com/shhac/agent-sql/internal/config"
-	"github.com/shhac/agent-sql/internal/credential"
 	agentout "github.com/shhac/lib-agent-output"
+
+	"github.com/shhac/agent-sql/internal/cli/shared"
+	"github.com/shhac/agent-sql/internal/credential"
+	"github.com/shhac/agent-sql/internal/testutil"
 )
 
 // testRoot returns a fresh cobra root with the credential commands
@@ -64,7 +64,7 @@ func captureStderr(t *testing.T) (*bytes.Buffer, func()) {
 // TestCredentialRemoveNonexistentExitsNonZero confirms removing a
 // missing credential produces a hard exit (the A1 contract).
 func TestCredentialRemoveNonexistentExitsNonZero(t *testing.T) {
-	config.SetConfigDir(t.TempDir())
+	testutil.IsolateConfig(t)
 
 	stderr, restore := captureStderr(t)
 
@@ -87,10 +87,7 @@ func TestCredentialRemoveNonexistentExitsNonZero(t *testing.T) {
 // round-trip via the cobra add command. Skipped on darwin (keychain
 // prompt risk).
 func TestCredentialAddViaFlagsRoundTrip(t *testing.T) {
-	if runtime.GOOS == "darwin" {
-		t.Skip("credential.Store invokes macOS `security`; covered on linux")
-	}
-	config.SetConfigDir(t.TempDir())
+	testutil.IsolateConfig(t)
 
 	root := testRoot(t)
 	root.SetArgs([]string{"credential", "add", "test-cred", "--username", "u", "--password", "p"})

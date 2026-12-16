@@ -10,6 +10,7 @@ import (
 	"github.com/shhac/agent-sql/internal/credential"
 	"github.com/shhac/agent-sql/internal/driver"
 	"github.com/shhac/agent-sql/internal/errors"
+	"github.com/shhac/agent-sql/internal/testutil"
 )
 
 func TestCheckWritePermission(t *testing.T) {
@@ -106,7 +107,7 @@ func TestCheckWritePermission(t *testing.T) {
 // can never be opened in write mode -- write requires a stored
 // connection with an explicit credential WritePermission flag.
 func TestResolveAdHocRejectsWrite(t *testing.T) {
-	config.SetConfigDir(t.TempDir())
+	testutil.IsolateConfig(t)
 	_, err := Resolve(context.Background(), Opts{
 		Connection: "postgres://u:p@h/d",
 		Write:      true,
@@ -127,7 +128,7 @@ func TestResolveAdHocRejectsWrite(t *testing.T) {
 // URLs require AGENT_SQL_SNOWFLAKE_TOKEN -- the URL itself has no
 // userinfo slot for the PAT.
 func TestResolveSnowflakeURLRequiresEnvToken(t *testing.T) {
-	config.SetConfigDir(t.TempDir())
+	testutil.IsolateConfig(t)
 	t.Setenv("AGENT_SQL_SNOWFLAKE_TOKEN", "") // explicitly clear
 	_, err := Resolve(context.Background(), Opts{
 		Connection: "snowflake://acct/MYDB",
@@ -146,8 +147,7 @@ func TestResolveSnowflakeURLRequiresEnvToken(t *testing.T) {
 // IsFilePath requires the file to exist (it stats), so we create a
 // real file with no recognized DB extension.
 func TestResolveAdHocUnknownFileExt(t *testing.T) {
-	dir := t.TempDir()
-	config.SetConfigDir(dir)
+	dir := testutil.IsolateConfig(t)
 	weirdFile := dir + "/weird.txt"
 	if err := os.WriteFile(weirdFile, []byte(""), 0o644); err != nil {
 		t.Fatal(err)
@@ -164,7 +164,7 @@ func TestResolveAdHocUnknownFileExt(t *testing.T) {
 // TestResolveNoConnection covers the error path when no connection is
 // specified and no default is configured.
 func TestResolveNoConnection(t *testing.T) {
-	config.SetConfigDir(t.TempDir())
+	testutil.IsolateConfig(t)
 	t.Setenv("AGENT_SQL_CONNECTION", "")
 	_, err := Resolve(context.Background(), Opts{})
 	if err == nil {

@@ -10,6 +10,7 @@ import (
 
 	"github.com/shhac/agent-sql/internal/cli/shared"
 	configpkg "github.com/shhac/agent-sql/internal/config"
+	"github.com/shhac/agent-sql/internal/testutil"
 )
 
 func testRoot(t *testing.T) *cobra.Command {
@@ -28,7 +29,7 @@ func testRoot(t *testing.T) *cobra.Command {
 // exits 0 and emits an @unresolved NDJSON record on stdout (item-level miss,
 // not a command-level failure). Stderr stays silent.
 func TestConfigGetUnknownKeyUnresolved(t *testing.T) {
-	configpkg.SetConfigDir(t.TempDir())
+	testutil.IsolateConfig(t)
 
 	root := testRoot(t)
 	root.SetArgs([]string{"config", "get", "no.such.key"})
@@ -49,7 +50,7 @@ func TestConfigGetUnknownKeyUnresolved(t *testing.T) {
 
 // TestConfigSetUnknownKeyExitsNonZero same for set.
 func TestConfigSetUnknownKeyExitsNonZero(t *testing.T) {
-	configpkg.SetConfigDir(t.TempDir())
+	testutil.IsolateConfig(t)
 	root := testRoot(t)
 	root.SetArgs([]string{"config", "set", "no.such.key", "value"})
 	root.SetOut(io.Discard)
@@ -62,7 +63,7 @@ func TestConfigSetUnknownKeyExitsNonZero(t *testing.T) {
 // TestConfigSetThenGetRoundTrip verifies the set/get pair works for a
 // known key.
 func TestConfigSetThenGetRoundTrip(t *testing.T) {
-	configpkg.SetConfigDir(t.TempDir())
+	testutil.IsolateConfig(t)
 
 	root := testRoot(t)
 	root.SetArgs([]string{"config", "set", "query.timeout", "60000"})

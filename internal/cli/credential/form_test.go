@@ -7,17 +7,17 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/spf13/cobra"
 
-	"github.com/shhac/agent-sql/internal/cli/shared"
-	"github.com/shhac/agent-sql/internal/config"
-	agenterrors "github.com/shhac/agent-sql/internal/errors"
 	"github.com/shhac/lib-agent-cli/dialog"
 	"github.com/shhac/lib-agent-cli/dialog/dialogtest"
+
+	"github.com/shhac/agent-sql/internal/cli/shared"
+	agenterrors "github.com/shhac/agent-sql/internal/errors"
+	"github.com/shhac/agent-sql/internal/testutil"
 )
 
 func TestPromptMissingViaDialogReturnsEarlyWhenAllFlagsSupplied(t *testing.T) {
@@ -169,10 +169,7 @@ func TestPromptMissingViaDialogReturnsRetryErrorOnCancel(t *testing.T) {
 // (PrintJSON receipt construction) is platform-independent, so coverage
 // from linux/CI is sufficient to defend the claim.
 func TestCredentialAddFormDoesNotLeakSecretToStdout(t *testing.T) {
-	if runtime.GOOS == "darwin" {
-		t.Skip("credential.Store invokes macOS `security` which can prompt; coverage runs on linux/CI")
-	}
-	config.SetConfigDir(t.TempDir())
+	testutil.IsolateConfig(t)
 
 	const canary = "TOPSECRET-CANARY-7A3F"
 	rec := &dialogtest.Recorder{

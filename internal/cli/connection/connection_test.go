@@ -4,16 +4,17 @@ import (
 	"bytes"
 	"io"
 	"os"
-	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/spf13/cobra"
 
+	agentout "github.com/shhac/lib-agent-output"
+
 	"github.com/shhac/agent-sql/internal/cli/shared"
 	"github.com/shhac/agent-sql/internal/config"
 	"github.com/shhac/agent-sql/internal/credential"
-	agentout "github.com/shhac/lib-agent-output"
+	"github.com/shhac/agent-sql/internal/testutil"
 )
 
 // testRoot returns a fresh cobra root with the connection commands
@@ -92,7 +93,7 @@ func captureStderr(t *testing.T) (*bytes.Buffer, func()) {
 // without --credential, the command must exit non-zero and not persist
 // anything to the config file. This is the leak guard.
 func TestConnectionAddRejectsEmbeddedCredentialsWithoutCredentialFlag(t *testing.T) {
-	config.SetConfigDir(t.TempDir())
+	testutil.IsolateConfig(t)
 
 	stderr, restore := captureStderr(t)
 
@@ -126,13 +127,7 @@ func TestConnectionAddRejectsEmbeddedCredentialsWithoutCredentialFlag(t *testing
 // is removed from the stored URL and the connection is persisted with the
 // cleaned URL plus the cred reference.
 func TestConnectionAddStripsEmbeddedCredentialsWhenCredentialFlagProvided(t *testing.T) {
-	if runtime.GOOS == "darwin" {
-		// credential.Store invokes the macOS `security` CLI which can
-		// prompt for keychain access in a fresh tempdir HOME. The CI
-		// matrix covers linux which exercises the file fallback path.
-		t.Skip("seeds a credential via keychain; covered on linux")
-	}
-	config.SetConfigDir(t.TempDir())
+	testutil.IsolateConfig(t)
 
 	if _, err := credential.Store("pg-cred", credential.Credential{Username: "u", Password: "p"}); err != nil {
 		t.Fatalf("seed credential: %v", err)
@@ -177,10 +172,7 @@ func TestConnectionAddStripsEmbeddedCredentialsWhenCredentialFlagProvided(t *tes
 // updates a URL but doesn't pass --credential, the existing connection's
 // credential must satisfy the embedded-creds check.
 func TestConnectionUpdateUrlPreservesExistingCredential(t *testing.T) {
-	if runtime.GOOS == "darwin" {
-		t.Skip("seeds a credential via keychain; covered on linux")
-	}
-	config.SetConfigDir(t.TempDir())
+	testutil.IsolateConfig(t)
 	if _, err := credential.Store("pg-cred", credential.Credential{Username: "u", Password: "p"}); err != nil {
 		t.Fatalf("seed credential: %v", err)
 	}
@@ -225,7 +217,7 @@ func TestConnectionUpdateUrlPreservesExistingCredential(t *testing.T) {
 // credential AND the user updates --url with embedded creds AND doesn't
 // supply --credential, the update must be rejected.
 func TestConnectionUpdateRejectsEmbeddedCredsWhenNoCredentialAvailable(t *testing.T) {
-	config.SetConfigDir(t.TempDir())
+	testutil.IsolateConfig(t)
 	if err := config.StoreConnection("nocred", config.Connection{
 		Driver: "pg", Host: "old.host", Database: "d",
 	}); err != nil {
@@ -253,7 +245,7 @@ func TestConnectionUpdateRejectsEmbeddedCredsWhenNoCredentialAvailable(t *testin
 // "clear before merge" semantic: --clear-options + --option key=value
 // must yield exactly the new option, not the merge with prior state.
 func TestConnectionUpdateClearOptionsThenOption(t *testing.T) {
-	config.SetConfigDir(t.TempDir())
+	testutil.IsolateConfig(t)
 	if err := config.StoreConnection("opt", config.Connection{
 		Driver:  "pg",
 		Host:    "h",
@@ -285,7 +277,7 @@ func TestConnectionUpdateClearOptionsThenOption(t *testing.T) {
 
 // TestConnectionUpdateClearOptionsAlone wipes options entirely.
 func TestConnectionUpdateClearOptionsAlone(t *testing.T) {
-	config.SetConfigDir(t.TempDir())
+	testutil.IsolateConfig(t)
 	if err := config.StoreConnection("opt", config.Connection{
 		Driver:  "pg",
 		Host:    "h",
@@ -310,7 +302,7 @@ func TestConnectionUpdateClearOptionsAlone(t *testing.T) {
 // TestConnectionUpdateOptionMergesWithExisting verifies that --option
 // without --clear-options merges into the existing options map.
 func TestConnectionUpdateOptionMergesWithExisting(t *testing.T) {
-	config.SetConfigDir(t.TempDir())
+	testutil.IsolateConfig(t)
 	if err := config.StoreConnection("opt", config.Connection{
 		Driver:  "pg",
 		Host:    "h",

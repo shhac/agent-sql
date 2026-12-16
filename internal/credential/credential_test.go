@@ -7,7 +7,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/shhac/agent-sql/internal/config"
+	"github.com/shhac/agent-sql/internal/testutil"
 )
 
 // TestStore_Headless_FileFallback exercises the real credential-WRITE path
@@ -18,10 +18,7 @@ import (
 // the `security` CLI and its GUI prompt. This is the connection-credential write
 // path that previously could only be tested by chance on non-macOS runners.
 func TestStore_Headless_FileFallback(t *testing.T) {
-	t.Setenv("AGENT_SQL_NO_KEYCHAIN", "1")
-	dir := t.TempDir()
-	config.SetConfigDir(dir)
-	t.Cleanup(func() { config.SetConfigDir("") })
+	testutil.IsolateConfig(t)
 
 	cred := Credential{Username: "alice", Password: "s3cr3t", WritePermission: true}
 	storage, err := Store("headless-write", cred)
@@ -69,7 +66,7 @@ func TestStore_Headless_FileFallback(t *testing.T) {
 }
 
 func TestStoreAndGetRoundTrip(t *testing.T) {
-	config.SetConfigDir(t.TempDir())
+	testutil.IsolateConfig(t)
 
 	cred := Credential{
 		Username:        "alice",
@@ -102,7 +99,7 @@ func TestStoreAndGetRoundTrip(t *testing.T) {
 }
 
 func TestWritePermissionPreservation(t *testing.T) {
-	config.SetConfigDir(t.TempDir())
+	testutil.IsolateConfig(t)
 
 	cred := Credential{
 		Username:        "bob",
@@ -123,7 +120,7 @@ func TestWritePermissionPreservation(t *testing.T) {
 }
 
 func TestGetNotFound(t *testing.T) {
-	config.SetConfigDir(t.TempDir())
+	testutil.IsolateConfig(t)
 
 	got := Get("nonexistent")
 	if got != nil {
@@ -132,7 +129,7 @@ func TestGetNotFound(t *testing.T) {
 }
 
 func TestRemoveExisting(t *testing.T) {
-	config.SetConfigDir(t.TempDir())
+	testutil.IsolateConfig(t)
 
 	if _, err := Store("to-remove", Credential{Username: "u", Password: "p"}); err != nil {
 		t.Fatal(err)
@@ -148,7 +145,7 @@ func TestRemoveExisting(t *testing.T) {
 }
 
 func TestRemoveNonExisting(t *testing.T) {
-	config.SetConfigDir(t.TempDir())
+	testutil.IsolateConfig(t)
 
 	err := Remove("does-not-exist")
 	if err == nil {
@@ -165,7 +162,7 @@ func TestRemoveNonExisting(t *testing.T) {
 }
 
 func TestList(t *testing.T) {
-	config.SetConfigDir(t.TempDir())
+	testutil.IsolateConfig(t)
 
 	// Empty initially
 	names := List()
@@ -198,9 +195,7 @@ func TestList(t *testing.T) {
 // down the file-backed path deterministically, so this exercises the real
 // index file rather than a keychain double.
 func TestConcurrentStoresDoNotLoseEntries(t *testing.T) {
-	t.Setenv("AGENT_SQL_NO_KEYCHAIN", "1")
-	config.SetConfigDir(t.TempDir())
-	t.Cleanup(func() { config.SetConfigDir("") })
+	testutil.IsolateConfig(t)
 
 	const writers = 20
 	var wg sync.WaitGroup
