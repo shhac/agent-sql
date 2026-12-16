@@ -98,7 +98,7 @@ func TestValidateReadOnly(t *testing.T) {
 
 	for _, tc := range allowed {
 		t.Run("allows "+tc.desc, func(t *testing.T) {
-			if err := ValidateReadOnly(tc.sql); err != nil {
+			if err := validateReadOnly(tc.sql); err != nil {
 				t.Errorf("expected allowed, got error: %v", err)
 			}
 		})
@@ -123,7 +123,7 @@ func TestValidateReadOnly(t *testing.T) {
 
 	for _, tc := range blocked {
 		t.Run("blocks "+tc.desc, func(t *testing.T) {
-			err := ValidateReadOnly(tc.sql)
+			err := validateReadOnly(tc.sql)
 			if err == nil {
 				t.Fatal("expected error")
 			}
@@ -144,14 +144,14 @@ func TestValidateReadOnly(t *testing.T) {
 
 func TestValidateReadOnlyEdgeCases(t *testing.T) {
 	t.Run("does not allow SELECTIVE as SELECT", func(t *testing.T) {
-		err := ValidateReadOnly("SELECTIVE_INSERT foo")
+		err := validateReadOnly("SELECTIVE_INSERT foo")
 		if err == nil {
 			t.Fatal("expected error")
 		}
 	})
 
 	t.Run("empty string is blocked", func(t *testing.T) {
-		err := ValidateReadOnly("")
+		err := validateReadOnly("")
 		if err == nil {
 			t.Fatal("expected error for empty SQL")
 		}
@@ -221,7 +221,7 @@ func TestParseValue(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.desc, func(t *testing.T) {
-			got := ParseValue(tc.raw, tc.col)
+			got := parseValue(tc.raw, tc.col)
 			if fmt.Sprintf("%v", got) != fmt.Sprintf("%v", tc.want) {
 				t.Errorf("ParseValue = %v (%T), want %v (%T)", got, got, tc.want, tc.want)
 			}
@@ -282,7 +282,7 @@ func TestExtractColumns(t *testing.T) {
 func TestClassifyError(t *testing.T) {
 	t.Run("already classified passes through", func(t *testing.T) {
 		orig := errors.New("already done", errors.FixableByRetry)
-		got := ClassifyError(orig)
+		got := classifyError(orig)
 		var qerr *errors.QueryError
 		if !errors.As(got, &qerr) || qerr.FixableBy != errors.FixableByRetry {
 			t.Errorf("expected pass-through, got %v", got)
@@ -291,7 +291,7 @@ func TestClassifyError(t *testing.T) {
 
 	t.Run("API error: not found", func(t *testing.T) {
 		apiErr := &snowflakeAPIError{Code: "002003", Msg: "Object 'MISSING' does not exist or not authorized"}
-		got := ClassifyError(apiErr)
+		got := classifyError(apiErr)
 		var qerr *errors.QueryError
 		if !errors.As(got, &qerr) || qerr.FixableBy != errors.FixableByAgent {
 			t.Errorf("expected agent-fixable, got %v", got)
@@ -300,7 +300,7 @@ func TestClassifyError(t *testing.T) {
 
 	t.Run("API error: no warehouse", func(t *testing.T) {
 		apiErr := &snowflakeAPIError{Code: "000606", Msg: "No active warehouse selected"}
-		got := ClassifyError(apiErr)
+		got := classifyError(apiErr)
 		var qerr *errors.QueryError
 		if !errors.As(got, &qerr) || qerr.FixableBy != errors.FixableByHuman {
 			t.Errorf("expected human-fixable, got %v", got)
@@ -309,7 +309,7 @@ func TestClassifyError(t *testing.T) {
 
 	t.Run("API error: insufficient privileges", func(t *testing.T) {
 		apiErr := &snowflakeAPIError{Code: "003001", Msg: "Insufficient privileges to operate on schema"}
-		got := ClassifyError(apiErr)
+		got := classifyError(apiErr)
 		var qerr *errors.QueryError
 		if !errors.As(got, &qerr) || qerr.FixableBy != errors.FixableByHuman {
 			t.Errorf("expected human-fixable, got %v", got)
@@ -318,7 +318,7 @@ func TestClassifyError(t *testing.T) {
 
 	t.Run("API error: syntax error", func(t *testing.T) {
 		apiErr := &snowflakeAPIError{Code: "001003", Msg: "SQL compilation error", SQLState: "42000"}
-		got := ClassifyError(apiErr)
+		got := classifyError(apiErr)
 		var qerr *errors.QueryError
 		if !errors.As(got, &qerr) || qerr.FixableBy != errors.FixableByAgent {
 			t.Errorf("expected agent-fixable, got %v", got)
@@ -327,7 +327,7 @@ func TestClassifyError(t *testing.T) {
 
 	t.Run("API error: expired token", func(t *testing.T) {
 		apiErr := &snowflakeAPIError{Code: "390318", Msg: "Authentication token has expired"}
-		got := ClassifyError(apiErr)
+		got := classifyError(apiErr)
 		var qerr *errors.QueryError
 		if !errors.As(got, &qerr) || qerr.FixableBy != errors.FixableByHuman {
 			t.Errorf("expected human-fixable, got %v", got)
@@ -336,7 +336,7 @@ func TestClassifyError(t *testing.T) {
 
 	t.Run("API error: expired PAT", func(t *testing.T) {
 		apiErr := &snowflakeAPIError{Code: "394401", Msg: "Programmatic access token is expired."}
-		got := ClassifyError(apiErr)
+		got := classifyError(apiErr)
 		var qerr *errors.QueryError
 		if !errors.As(got, &qerr) || qerr.FixableBy != errors.FixableByHuman {
 			t.Errorf("expected human-fixable, got %v", got)
@@ -349,7 +349,7 @@ func TestClassifyError(t *testing.T) {
 			{Code: "390144", Msg: "JWT token is invalid.", SQLState: "08001"},
 			{Code: "394400", Msg: "Programmatic access token is invalid."},
 		} {
-			got := ClassifyError(apiErr)
+			got := classifyError(apiErr)
 			var qerr *errors.QueryError
 			if !errors.As(got, &qerr) || qerr.FixableBy != errors.FixableByHuman {
 				t.Errorf("code %s: expected human-fixable, got %v", apiErr.Code, got)
@@ -359,7 +359,7 @@ func TestClassifyError(t *testing.T) {
 
 	t.Run("API error: timeout", func(t *testing.T) {
 		apiErr := &snowflakeAPIError{Code: "000900", Msg: "Query timeout exceeded"}
-		got := ClassifyError(apiErr)
+		got := classifyError(apiErr)
 		var qerr *errors.QueryError
 		if !errors.As(got, &qerr) || qerr.FixableBy != errors.FixableByRetry {
 			t.Errorf("expected retry, got %v", got)
@@ -367,7 +367,7 @@ func TestClassifyError(t *testing.T) {
 	})
 
 	t.Run("generic error falls through", func(t *testing.T) {
-		got := ClassifyError(fmt.Errorf("something went wrong"))
+		got := classifyError(fmt.Errorf("something went wrong"))
 		var qerr *errors.QueryError
 		if !errors.As(got, &qerr) || qerr.FixableBy != errors.FixableByAgent {
 			t.Errorf("expected agent-fixable, got %v", got)
@@ -375,7 +375,7 @@ func TestClassifyError(t *testing.T) {
 	})
 
 	t.Run("nil error returns nil", func(t *testing.T) {
-		got := ClassifyError(nil)
+		got := classifyError(nil)
 		if got != nil {
 			t.Errorf("expected nil, got %v", got)
 		}

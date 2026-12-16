@@ -132,3 +132,21 @@ func TestRowIteratorErrAfterIteration(t *testing.T) {
 		t.Errorf("Err() = %v, want %v", err, iterErr)
 	}
 }
+
+func TestCollectStream(t *testing.T) {
+	boom := errors.New("boom")
+	if _, err := CollectStream(nil, boom); err != boom {
+		t.Errorf("err = %v, want the stream's own error", err)
+	}
+
+	write, err := CollectStream(&StreamingResult{RowsAffected: 3, Command: "UPDATE"}, nil)
+	if err != nil || write.RowsAffected != 3 || write.Command != "UPDATE" || write.Rows != nil {
+		t.Errorf("write result = %+v, %v", write, err)
+	}
+
+	rows := []map[string]any{{"n": 1}, {"n": 2}}
+	read, err := CollectStream(&StreamingResult{Iterator: SliceIterator([]string{"n"}, rows)}, nil)
+	if err != nil || len(read.Rows) != 2 || len(read.Columns) != 1 {
+		t.Errorf("read result = %+v, %v", read, err)
+	}
+}

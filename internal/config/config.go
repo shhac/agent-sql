@@ -66,7 +66,7 @@ func configPath() string {
 
 // store is the shared config file: 0600 writes into a 0700 parent, atomic
 // replacement, and Update for a locked read-modify-write. Every StoreX/
-// RemoveX/SetDefault/UpdateSetting mutator used to Read() then Write() as two
+// RemoveX/SetDefault/UpdateSetting mutator used to Read() then write() as two
 // separate steps, which raced across processes: two concurrent CLI
 // invocations could each build their write from a snapshot taken before the
 // other landed, and the loser's change was silently erased.
@@ -74,8 +74,8 @@ func store() creds.Store {
 	return creds.Store{Path: configPath()}
 }
 
-// ClearCache forces a re-read on next access.
-func ClearCache() {
+// clearCache forces a re-read on next access.
+func clearCache() {
 	cacheMu.Lock()
 	defer cacheMu.Unlock()
 	cache = nil
@@ -105,12 +105,12 @@ func Read() *Config {
 	return cache
 }
 
-// Write saves the configuration to disk. It performs a plain save, not a
+// write saves the configuration to disk. It performs a plain save, not a
 // read-modify-write — callers that need to mutate the existing config should
 // go through update (via StoreConnection, RemoveConnection, SetDefault,
-// UpdateSetting, or ResetSettings) instead of calling Read then Write
+// UpdateSetting, or ResetSettings) instead of calling Read then write
 // directly, which reintroduces the lost-update race update exists to close.
-func Write(cfg *Config) error {
+func write(cfg *Config) error {
 	cacheMu.Lock()
 	cache = nil
 	cacheMu.Unlock()

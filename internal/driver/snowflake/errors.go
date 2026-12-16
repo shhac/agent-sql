@@ -20,11 +20,6 @@ func (e *snowflakeAPIError) Error() string {
 	return fmt.Sprintf("Snowflake error %s: %s", e.Code, e.Msg)
 }
 
-// ClassifyError classifies a Snowflake error. Exported for testing.
-func ClassifyError(err error) error {
-	return classifyError(err)
-}
-
 func classifyError(err error) error {
 	return errors.Classify(err, classifyDriverError)
 }

@@ -58,3 +58,17 @@ func Collect(iter *RowIterator) (*QueryResult, error) {
 	}
 	return &QueryResult{Columns: iter.Columns(), Rows: rows}, nil
 }
+
+// CollectStream buffers a streaming result, so a driver can write QueryStream
+// once and have Query follow from it. It takes QueryStream's two return values
+// directly. A row error met while collecting comes back as the driver gave it;
+// the caller classifies it.
+func CollectStream(stream *StreamingResult, err error) (*QueryResult, error) {
+	if err != nil {
+		return nil, err
+	}
+	if stream.Iterator == nil {
+		return &QueryResult{RowsAffected: stream.RowsAffected, Command: stream.Command}, nil
+	}
+	return Collect(stream.Iterator)
+}

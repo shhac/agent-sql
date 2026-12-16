@@ -72,35 +72,8 @@ func (c *mssqlConn) BuildSampleSelect(quotedTable, whereClause string, n int) st
 }
 
 func (c *mssqlConn) Query(ctx context.Context, sqlStr string, opts driver.QueryOpts) (*driver.QueryResult, error) {
-	if c.readonly && !opts.Write {
-		if err := guardReadOnly(sqlStr); err != nil {
-			return nil, err
-		}
-	}
-
-	cmd := driver.DetectCommand(sqlStr, writeCommands)
-	if cmd != "" && opts.Write {
-		result, err := c.db.ExecContext(ctx, sqlStr)
-		if err != nil {
-			return nil, classifyError(err)
-		}
-		affected, _ := result.RowsAffected()
-		return &driver.QueryResult{
-			RowsAffected: affected,
-			Command:      cmd,
-		}, nil
-	}
-
-	rows, err := c.db.QueryContext(ctx, sqlStr)
-	if err != nil {
-		return nil, classifyError(err)
-	}
-
-	result, err := driver.ScanAllRows(rows, driver.NormalizeValue)
-	if err != nil {
-		return nil, classifyError(err)
-	}
-	return result, nil
+	result, err := driver.CollectStream(c.QueryStream(ctx, sqlStr, opts))
+	return result, classifyError(err)
 }
 
 func (c *mssqlConn) QueryStream(ctx context.Context, sqlStr string, opts driver.QueryOpts) (*driver.StreamingResult, error) {

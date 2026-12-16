@@ -38,11 +38,11 @@ func TestWriteThenReadRoundTrips(t *testing.T) {
 		},
 		Settings: Settings{},
 	}
-	if err := Write(original); err != nil {
+	if err := write(original); err != nil {
 		t.Fatalf("Write() error: %v", err)
 	}
 
-	ClearCache()
+	clearCache()
 	cfg := Read()
 
 	if cfg.DefaultConnection != "mydb" {
@@ -340,10 +340,10 @@ func TestOptionsRoundTrip(t *testing.T) {
 		},
 		Settings: Settings{},
 	}
-	if err := Write(original); err != nil {
+	if err := write(original); err != nil {
 		t.Fatalf("Write() error: %v", err)
 	}
-	ClearCache()
+	clearCache()
 	cfg := Read()
 	got := cfg.Connections["prod"].Options
 	if got["sslmode"] != "require" || got["application_name"] != "agent-sql" {
@@ -441,7 +441,7 @@ func TestEffectivePort(t *testing.T) {
 
 // TestConcurrentStoreConnectionDoesNotLoseEntries is the regression test for
 // the lost-update race: StoreConnection used to Read() the whole config
-// (from cache or disk), mutate the in-memory copy, and Write() it back with
+// (from cache or disk), mutate the in-memory copy, and write() it back with
 // no lock, so two concurrent CLI invocations each built their write from a
 // snapshot taken before the other's landed and the loser's connection
 // silently vanished.
@@ -463,7 +463,7 @@ func TestConcurrentStoreConnectionDoesNotLoseEntries(t *testing.T) {
 	}
 	wg.Wait()
 
-	ClearCache()
+	clearCache()
 	cfg := Read()
 	if len(cfg.Connections) != writers {
 		t.Fatalf("Connections len = %d, want %d — concurrent writers lost entries", len(cfg.Connections), writers)
@@ -489,7 +489,7 @@ func TestCorruptJSONReturnsDefaultConfig(t *testing.T) {
 	os.MkdirAll(dir, 0o755)
 	os.WriteFile(filepath.Join(dir, "config.json"), []byte("{invalid json!!!"), 0o644)
 
-	ClearCache()
+	clearCache()
 	cfg := Read()
 	if cfg == nil {
 		t.Fatal("Read() returned nil for corrupt JSON")

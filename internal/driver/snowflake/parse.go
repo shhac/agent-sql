@@ -30,12 +30,6 @@ func parseRows(data [][]*string, rowType []columnType) []map[string]any {
 	return rows
 }
 
-// ParseValue converts a raw Snowflake string value to the appropriate Go type.
-// Exported for testing.
-func ParseValue(raw *string, col columnType) any {
-	return parseValue(raw, col)
-}
-
 func parseValue(raw *string, col columnType) any {
 	if raw == nil {
 		return nil

@@ -13,12 +13,6 @@ var readOnlyAllowed = []string{
 	"SELECT", "WITH", "SHOW", "DESCRIBE", "DESC", "EXPLAIN", "LIST", "LS",
 }
 
-// ValidateReadOnly checks if a SQL statement is allowed in read-only mode.
-// Exported for testing.
-func ValidateReadOnly(sqlStr string) error {
-	return validateReadOnly(sqlStr)
-}
-
 func validateReadOnly(sqlStr string) error {
 	trimmed := strings.TrimLeftFunc(sqlStr, unicode.IsSpace)
 	upper := strings.ToUpper(trimmed)
