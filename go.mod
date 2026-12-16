@@ -7,7 +7,7 @@ require (
 	github.com/jackc/pgx/v5 v5.9.1
 	github.com/microsoft/go-mssqldb v1.9.8
 	github.com/shhac/lib-agent-cli v0.23.0
-	github.com/shhac/lib-agent-keyring v0.2.2
+	github.com/shhac/lib-agent-keyring v0.2.4
 	github.com/shhac/lib-agent-mcp v0.24.0
 	github.com/shhac/lib-agent-oauth-client v0.2.0
 	github.com/shhac/lib-agent-output v0.12.0
