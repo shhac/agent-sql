@@ -43,6 +43,8 @@ COMMANDS:
     --database <db>           Database name (pg, mysql, mariadb, snowflake, mssql).
     --path <path>             Path to SQLite or DuckDB file (resolved to absolute at add time).
     --url <url>               Connection URL (alternative to positional connection-string).
+                              On update, host/port/database follow the new URL unless
+                              set by their own flags in the same command.
     --account <id>            Snowflake account identifier (orgname-accountname or account.region).
     --warehouse <wh>          Snowflake warehouse.
     --role <role>             Snowflake role.

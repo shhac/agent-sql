@@ -18,7 +18,7 @@ NULL values are preserved in query results (`"bio": null` is meaningful). Empty/
 
 Error messages include valid alternatives when input is invalid (e.g., `Table "usr" not found. Available: users, user_roles, user_sessions`).
 
-Timeout errors include hints to increase `query.timeout` and check table indexes.
+A command that passes its deadline (`--timeout`, else `query.timeout`, else 30s) fails as `{"error":"Timed out after 30000ms.","fixable_by":"retry","hint":"Query timed out. Increase with --timeout <ms> or 'config set query.timeout <ms>'."}`, whichever driver was running.
 
 ## Error output (stderr)
 
