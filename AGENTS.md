@@ -4,7 +4,10 @@ Read-only-by-default SQL CLI for AI agents. Go, compiled to standalone binaries.
 
 ## Design docs
 
-Design docs live in `design-docs/` (gitignored, local-only). If present:
+Design docs live in `design-docs/` (tracked):
+
+- `design-docs/snowflake-driver.md` — the Snowflake REST driver and PAT auth
+- `design-docs/snowflake-oauth.md` — Snowflake browser login as built, including where the live service differs from its documentation
 
 - `design-docs/go-rewrite.md` — Go rewrite plan with phased migration strategy
 - `design-docs/subprocess-drivers.md` — subprocess driver pattern design

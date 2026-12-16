@@ -111,6 +111,11 @@ Authorization: Bearer <token>
 
 ## Authentication
 
+> **Since v1.21.0** there is a second way in: a browser login kept as a
+> session, with no stored token. It is described in
+> [snowflake-oauth.md](snowflake-oauth.md). What follows is the original PAT
+> design, which still stands.
+
 ### Primary: Personal Access Token (PAT)
 
 PATs are Snowflake's intended replacement for password auth (which is being deprecated). A PAT is a bearer token — no signing, no key files, no OAuth dance.
